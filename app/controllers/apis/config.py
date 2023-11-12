@@ -1,44 +1,40 @@
 from dataclasses import asdict
 from typing import Literal
+import pydantic
 
-import marshmallow
 import requests
-from flask import (Blueprint, current_app, flash, jsonify, redirect,
-                   render_template, request)
+from flask import Blueprint, current_app,  jsonify, redirect, request
 
-from app import enums, forms, models, mschema
+from app import enums, forms, models, mschema, utils
 from app.config import site_data
 
-bp = Blueprint('api',
-               __name__,
-               template_folder="../templates",
-               url_prefix="/api")
+bp = Blueprint('api_config', __name__, url_prefix="/api/config")
 
 
-@bp.route("/setting/server")
+@bp.route("/server")
 def get_server_setting():
+    print(site_data.ApiServerSetting().__dict__)
     return jsonify({
         'success': True,
         'message': "Success.",
         'data': {
-            "setting": mschema.ApiServer().dump(site_data.ApiServerSetting())
+            "setting": models.ApiServerSetting(
+                **site_data.ApiServerSetting().__dict__).model_dump()
         }
     })
 
 
-@bp.route("/setting/server", methods=["POST", "PUT"])
+@bp.route("/server", methods=["POST", "PUT"])
 def update_server_setting():
-    schema = mschema.ApiServer()
-
     try:
-        payload = schema.load(request.json)
-        site_data.ApiServerSetting().update(**payload).persist()
-    except marshmallow.ValidationError as e:
+        site_data.ApiServerSetting().update(
+            **models.ApiServerSetting(**request.json).model_dump()).persist()
+    except pydantic.ValidationError as e:
         return jsonify({
             'success': False,
             'message': "Missing/incorrect fields.",
             'data': {
-                'errors': [{'field': f, 'error': m[0]} for f, m in e.messages_dict.items()]
+                'errors': utils.pydantic_error_dump(e)
             }
         })
     else:
@@ -49,10 +45,10 @@ def update_server_setting():
         })
 
 
-@bp.route("/setting/etas")
+@bp.route("/bookmarks")
 def get_etas():
     bookmarks = []
-    for entry in site_data.EtaList():
+    for entry in site_data.BookmarkList():
         entry: models.EtaConfig
 
         try:
@@ -74,26 +70,7 @@ def get_etas():
     })
 
 
-@bp.route("/setting/eta/<id>", methods=["DELETE"])
-def delete_eta(id: str):
-    etas = site_data.EtaList()
-    try:
-        deleted = etas.pop(etas.index(id))
-        etas.persist()
-        return jsonify({
-            'success': True,
-            'message': "Deleted.",
-            'data': asdict(deleted)
-        })
-    except ValueError:
-        return jsonify({
-            'success': False,
-            'message': "Invalid ID.",
-            'data': None
-        }), 400
-
-
-@bp.route('/eta/search/<stype>')
+@bp.route('/bookmark/<stype>')
 def eta_search(stype: Literal["route", "direction", "service_type", "stop"]):
     if ("company" not in request.args):
         return jsonify({
@@ -182,21 +159,38 @@ def eta_search(stype: Literal["route", "direction", "service_type", "stop"]):
         }), 500
 
 
-@bp.route("/eta/order", methods=["PUT"])
-def eta_swap():
-    schema = mschema.EtaOrderChange()
-
+@bp.route("/bookmark/<id>", methods=["DELETE"])
+def delete_eta(id: str):
+    etas = site_data.BookmarkList()
     try:
-        payload = schema.load(request.json)
+        deleted = etas.pop(etas.index(id))
+        etas.persist()
+        return jsonify({
+            'success': True,
+            'message': "Deleted.",
+            'data': asdict(deleted)
+        })
+    except ValueError:
+        return jsonify({
+            'success': False,
+            'message': "Invalid ID.",
+            'data': None
+        }), 400
 
-        etas = site_data.EtaList()
-        etas.swap(payload['source'], payload['destination']).persist()
-    except marshmallow.ValidationError as e:
+
+@bp.route("/bookmark/order", methods=["PUT"])
+def eta_swap():
+    try:
+        payload = models.EtaOrderingUpdate(**request.json)
+
+        etas = site_data.BookmarkList()
+        etas.swap(payload.source, payload.destination).persist()
+    except pydantic.ValidationError as e:
         return jsonify({
             'success': False,
             'message': "Missing/incorrect fields.",
             'data': {
-                'errors': [{'field': f, 'error': m[0]} for f, m in e.messages_dict.items()]
+                'errors': utils.pydantic_error_dump(e)
             }
         })
     else:
