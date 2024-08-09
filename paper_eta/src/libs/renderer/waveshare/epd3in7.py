@@ -1,11 +1,11 @@
 from PIL import Image, ImageDraw
 
-from ... import hketa
 from .. import _utils
-from ..generator import EtaImageGenerator
+
+from ..generator import ImageRenderer
 
 
-class Epd3in7(EtaImageGenerator):
+class Epd3in7(ImageRenderer):
 
     width = 280
     height = 480
@@ -42,21 +42,21 @@ class Epd3in7(EtaImageGenerator):
                          self._bk)
             b.text((coords['route']['name']['offset'][0],
                     coords['route']['name']['offset'][1] + (row_height*row)),
-                   _utils.discard(route.no,
-                                  coords['route']['name']['width'],
-                                  self.fonts['route']),
+                   _utils.text_ellipsis(route.no,
+                                        coords['route']['name']['width'],
+                                        self.fonts['route']),
                    fill=self._bk, font=self.fonts['route'])
             b.text((coords['route']['dest']['offset'][0],
                     coords['route']['dest']['offset'][1] + (row_height*row)),
-                   _utils.discard(route.destination,
-                                  coords['route']
-                                  ['dest']['width'], self.fonts['stop']),
+                   _utils.text_ellipsis(route.destination,
+                                        coords['route']
+                                        ['dest']['width'], self.fonts['stop']),
                    fill=self._bk, font=self.fonts['stop'])
             b.text((coords['route']['stop']['offset'][0],
                     coords['route']['stop']['offset'][1] + (row_height*row)),
-                   _utils.discard(f"@{route.stop_name}",
-                                  coords['route']['stop']['width'],
-                                  self.fonts['stop']),
+                   _utils.text_ellipsis(f"@{route.stop_name}",
+                                        coords['route']['stop']['width'],
+                                        self.fonts['stop']),
                    fill=self._bk, font=self.fonts['stop'])
 
             # error
@@ -66,11 +66,11 @@ class Epd3in7(EtaImageGenerator):
                                      coords['error']['position']['height'],
                                      self.fonts['err_txt'])
 
-                offset_x, offset_y = _utils.position(errmsg,
-                                                     coords['error']['position']['width'],
-                                                     coords['error']['position']['height'],
-                                                     self.fonts['err_txt'],
-                                                     align='c')
+                offset_x, offset_y = _utils.offset(errmsg,
+                                                   coords['error']['position']['width'],
+                                                   coords['error']['position']['height'],
+                                                   self.fonts['err_txt'],
+                                                   position='c')
                 b.text((coords['error']['position']['offset'][0] + offset_x,
                         coords['error']['position']['offset'][1] + row_height*row + offset_y),
                        text=errmsg, fill=self._bk, font=self.fonts['err_txt'])
@@ -89,17 +89,17 @@ class Epd3in7(EtaImageGenerator):
                     else:
                         text = eta.remark
 
-                    offset_x, offset_y = _utils.position(
+                    offset_x, offset_y = _utils.offset(
                         text,
                         coords['eta']['position']['width'],
                         coords['eta']['position']['height'],
                         self.fonts['err_txt'],
-                        align='c')
+                        position='c')
 
                     # display the remark
                     b.text((coords['eta']['position']['offset'][0] + offset_x,
                             coords['eta']['position']['offset'][1] + offset_y + idx_offset),
-                           _utils.discard(
+                           _utils.text_ellipsis(
                         text, coords['eta']['position']['width'], self.fonts['rmk_txt']),
                         fill=self._bk,
                         font=self.fonts['rmk_txt'])
@@ -124,15 +124,16 @@ class Epd3in7(EtaImageGenerator):
         image = Image.new('1', (self.width, self.height), 255)
         b = ImageDraw.Draw(image)
 
-        offset_x, offset_y = _utils.position(
+        offset_x, offset_y = _utils.offset(
             message,
             self.width,
             self.height,
             self.fonts['err_txt'],
-            align='c')
+            position='c')
 
         b.text((0 + offset_x, 0 + offset_y),
-               _utils.discard(message, self.width, self.fonts['err_txt']),
+               _utils.text_ellipsis(message, self.width,
+                                    self.fonts['err_txt']),
                fill=self._bk,
                font=self.fonts['err_txt'])
 
