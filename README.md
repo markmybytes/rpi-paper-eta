@@ -1,7 +1,6 @@
 <a id="readme-top"></a>
 
 
-
 <!-- PROJECT SHIELDS -->
 <div align="center">
   
@@ -12,7 +11,6 @@
   [![MIT License][license-shield]][license-url]
   
 </div>
-
 
 
 <!-- PROJECT LOGO -->
@@ -35,35 +33,6 @@
 </div>
 
 
-
-<!-- TABLE OF CONTENTS -->
-<details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
-
-
-
 <!-- ABOUT THE PROJECT -->
 ## About The Project
 
@@ -80,8 +49,6 @@ The data source of ETAs are [DATA.GOV.HK](https://data.gov.hk/en/).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-
-
 ### Built With
 
 [<img src="https://img.shields.io/badge/Alpine.js-77c1d2?style=for-the-badge&logo=Alpine.js&logoColor=white">](https://alpinejs.dev/)
@@ -90,7 +57,6 @@ The data source of ETAs are [DATA.GOV.HK](https://data.gov.hk/en/).
 [<img src="https://img.shields.io/badge/htmx-3d72d7?style=for-the-badge&logo=htmx&logoColor=white">](https://htmx.org/)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
-
 
 
 <!-- GETTING STARTED -->
@@ -135,7 +101,6 @@ Please refer to the instruction from your display manufacturer.
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
-
 <!-- USAGE EXAMPLES -->
 ## Usage
 
@@ -164,7 +129,6 @@ The details is as follow:
 | SECRET_KEY              	| The key for the CMS to sing for security related needs such as session   cookie                	|
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
-
 
 
 <!-- MARKDOWN LINKS & IMAGES -->
