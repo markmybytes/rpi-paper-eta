@@ -47,7 +47,7 @@ Single process, tokio runtime, four long-lived tasks plus one actor:
 └────────────┘
 ```
 
-- **Display runtime (panel owner)**: sole code path touching SPI/GPIO. Mailbox commands: `Render(frame)`, `Sleep`, `Clear`, `Probe`. Owns panel state (last image hash, last result, current error). Web UI and scheduler both send commands; no shared locks.
+- **Display runtime (panel owner)**: sole code path touching the panel; talks SPI/GPIO through a **`PanelBackend` trait** — `SpiBackend` (rppal) is the v2 backend; remote-panel streaming (e.g. ESP32 as LAN blitter, phase 2) becomes a second backend without touching the mailbox, scheduler, or web. Mailbox commands: `Render(frame)`, `Sleep`, `Clear`, `Probe`. Owns panel state (last image hash, last result, current error). Web UI and scheduler both send commands; no shared locks.
 - **Scheduler**: crontab crate, real 5-field cron parsing (v1 bug — 5th field silently dropped and `day_of_week` mispositioned — fixed). Per-schedule tick = fetch → render → command.
 - **Web**: axum + SSR templates (minijinja) + small JS islands; live state endpoint for status line.
 - **Config**: one `config.toml` (see §8). No `.env`, no `config.json`.
@@ -110,7 +110,7 @@ Provider layer = hketa v2 port (per-company pattern kept; canonical design as ag
 | `[cache]` | per-provider TTL overrides |
 | `[log]` | level, rotation |
 
-Config path overridable via env/flag for systemd. Data (bookmarks/schedules/logs) stays in SQLite — not config. Rules: `deny_unknown_fields` on TOML; unknown panel id / invalid cron rejected at load *and* at web-UI save; SQLite in WAL mode + `busy_timeout` (web reads never error during tick writes); startup logs a config file hash for support triage. Add `/healthz` endpoint (scheduler + panel-owner liveness bits) for systemd watchdog integration.
+Config path overridable via env/flag for systemd. Data (bookmarks/schedules/logs) stays in SQLite — **accessed through a small storage trait** so a stripped build (e.g. ESP32-S3 headless fork) can swap flat files without redesign; SQLite is the only shipped backend. Rules: `deny_unknown_fields` on TOML; unknown panel id / invalid cron rejected at load *and* at web-UI save; SQLite in WAL mode + `busy_timeout` (web reads never error during tick writes); startup logs a config file hash for support triage. Add `/healthz` endpoint (scheduler + panel-owner liveness bits) for systemd watchdog integration.
 
 ## 9. Data model (SQLite, fresh schema, no migrations)
 
@@ -167,6 +167,9 @@ Tech: axum — SSR minijinja templates (port of v1 Jinja templates conceptually)
 - **Front-end**: template/Screens authoring **must load the `frontend-design` skill** (distinctive, intentional visual direction — no default boilerplate look) before any UI work starts; i18n + status-strip constraints from §§6/10 apply to anything designed.
 
 ## 15. Open items / phase 2
+
+- Remote-panel streaming ("render host + dumb ESP32 blitter" via a second `PanelBackend`): spec-compatible add-on, no redesign, host side ~days + separate firmware repo.
+- ESP32-S3 headless fork (no web, flat-file storage via the §8 storage trait): feature-flag build of the same tree; real cost is RAM tightening + esp-idf maintenance, and it drops the web UI differentiator.
 
 - Ferry providers (documented realtime endpoint shapes in recon notes; blocking constraint: single-sailing-per-call and timetable fallback needed for full display value).
 - Other vendor brands panel descriptors.
