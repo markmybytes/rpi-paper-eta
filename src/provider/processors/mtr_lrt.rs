@@ -1,7 +1,7 @@
 //! MTR LRT processor (sentinel `108000` scheduled rows).
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, clock_plus_minutes, error_row,
+    EtaQuery, ProcessorError, clock_hhmm, clock_plus_minutes, error_row, secs_to_minutes_clamped,
     service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
@@ -120,7 +120,7 @@ fn build_lrt_eta(eta: &Value, platform_id: i64, system_time: &str, svc: &str) ->
         return Eta {
             transport: Transport::MtrLrt,
             service_type: svc.to_string(),
-            minutes: Some(clamp_minutes(mins.saturating_mul(60))),
+            minutes: Some(secs_to_minutes_clamped(mins.saturating_mul(60))),
             clock: clock_plus_minutes(system_time, mins),
             extras: Some(base_extras),
             is_scheduled: false,

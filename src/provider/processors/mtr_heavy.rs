@@ -1,7 +1,7 @@
 //! MTR heavy rail processor.
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, error_row, parse_ts_seconds,
+    EtaQuery, ProcessorError, clock_hhmm, error_row, parse_ts_seconds, secs_to_minutes_clamped,
     service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
@@ -91,7 +91,7 @@ pub fn process_mtr_heavy(payload: &Value, query: &EtaQuery) -> Result<Vec<Eta>, 
         out.push(Eta {
             transport: Transport::MtrHeavy,
             service_type: svc.clone(),
-            minutes: Some(clamp_minutes(diff)),
+            minutes: Some(secs_to_minutes_clamped(diff)),
             clock: clock_hhmm(time),
             extras: plat,
             is_scheduled: false,

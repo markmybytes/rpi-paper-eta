@@ -1,6 +1,8 @@
 //! CTB processor (bound synthesis 1..n, no positional zip of stop order).
 
-use super::{EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, error_row, parse_ts_seconds};
+use super::{
+    EtaQuery, ProcessorError, clock_hhmm, error_row, parse_ts_seconds, secs_to_minutes_clamped,
+};
 use crate::contracts::eta::{Eta, EtaError, Transport};
 use serde_json::Value;
 
@@ -88,7 +90,7 @@ pub fn process_ctb(payload: &Value, query: &EtaQuery) -> Result<Vec<Eta>, Proces
         out.push(Eta {
             transport: Transport::Ctb,
             service_type: svc.clone(),
-            minutes: Some(clamp_minutes(diff)),
+            minutes: Some(secs_to_minutes_clamped(diff)),
             clock: clock_hhmm(eta),
             extras: if remark.is_empty() {
                 None

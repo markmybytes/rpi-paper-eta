@@ -97,16 +97,11 @@ impl Direction {
     }
 }
 
-/// Clamp a seconds remainder to non-negative whole minutes ("arriving" at 0).
-///
-/// `shortcut:` local duplicate of lane A's clock clamp until `clock.rs`
-/// lands its helper; consolidate into `provider::clock` then.
-pub(crate) fn clamp_minutes(seconds: i64) -> u32 {
-    if seconds <= 0 {
-        0
-    } else {
-        u32::try_from(seconds / 60).unwrap_or(u32::MAX)
-    }
+/// Seconds remainder to non-negative whole minutes ("arriving" at 0).
+/// The negative clamp is the single spec §7 rule living in
+/// `provider::clock::clamp_minutes`; this only adds the unit conversion.
+pub(crate) fn secs_to_minutes_clamped(seconds: i64) -> u32 {
+    crate::provider::clock::clamp_minutes(seconds.div_euclid(60))
 }
 
 /// Build the single error row for an upstream semantic condition.
@@ -230,11 +225,11 @@ mod tests {
     }
 
     #[test]
-    fn clamp_minutes_never_negative() {
-        assert_eq!(clamp_minutes(-600), 0);
-        assert_eq!(clamp_minutes(0), 0);
-        assert_eq!(clamp_minutes(59), 0);
-        assert_eq!(clamp_minutes(60), 1);
-        assert_eq!(clamp_minutes(119), 1);
+    fn secs_to_minutes_clamped_never_negative() {
+        assert_eq!(secs_to_minutes_clamped(-600), 0);
+        assert_eq!(secs_to_minutes_clamped(0), 0);
+        assert_eq!(secs_to_minutes_clamped(59), 0);
+        assert_eq!(secs_to_minutes_clamped(60), 1);
+        assert_eq!(secs_to_minutes_clamped(119), 1);
     }
 }

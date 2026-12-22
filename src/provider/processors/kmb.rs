@@ -2,7 +2,7 @@
 //! exact-seq circulars).
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, error_row, parse_ts_seconds,
+    EtaQuery, ProcessorError, clock_hhmm, error_row, parse_ts_seconds, secs_to_minutes_clamped,
     service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
@@ -89,7 +89,7 @@ pub fn process_kmb(payload: &Value, query: &EtaQuery) -> Result<Vec<Eta>, Proces
         out.push(Eta {
             transport: Transport::Kmb,
             service_type: svc.clone(),
-            minutes: Some(clamp_minutes(diff)),
+            minutes: Some(secs_to_minutes_clamped(diff)),
             clock: clock_hhmm(eta),
             extras: if remark.is_empty() {
                 None

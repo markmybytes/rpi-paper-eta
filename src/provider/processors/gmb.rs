@@ -1,7 +1,8 @@
 //! `GMB` processor (`stop_seq` == seq+1, 1-indexed; description-based variants).
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, error_row, field_string, service_type_or,
+    EtaQuery, ProcessorError, clock_hhmm, error_row, field_string, secs_to_minutes_clamped,
+    service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
 use serde_json::Value;
@@ -29,7 +30,7 @@ fn push_eta(out: &mut Vec<Eta>, row: &Value, svc: &str) {
     out.push(Eta {
         transport: Transport::Gmb,
         service_type: svc.to_string(),
-        minutes: Some(clamp_minutes(diff.saturating_mul(60))),
+        minutes: Some(secs_to_minutes_clamped(diff.saturating_mul(60))),
         clock,
         extras: remark_of(row),
         is_scheduled: is_scheduled_remark(row),

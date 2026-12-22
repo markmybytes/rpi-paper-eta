@@ -45,6 +45,27 @@ jobs:
             exit 1
           fi
 
+  # M1 exit criterion: provider tests must pass with the network disabled
+  # at the runner level — replay fixtures are the only data source.
+  network-quarantine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup show
+          rustup component add rustfmt clippy
+
+      - name: Build all tests (network still up)
+        run: cargo test --locked --no-run
+
+      - name: Disable network at the interface level
+        run: sudo ip link set eth0 down
+
+      - name: Run tests with no network
+        run: cargo test --locked
+
   cross-build-smoke:
     runs-on: ubuntu-latest
     steps:

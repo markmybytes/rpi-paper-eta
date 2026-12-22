@@ -2,7 +2,7 @@
 //! by the transport layer, processor still ports v1 semantics).
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, clock_plus_minutes, error_row,
+    EtaQuery, ProcessorError, clock_hhmm, clock_plus_minutes, error_row, secs_to_minutes_clamped,
     service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
@@ -102,7 +102,7 @@ fn build_bus_eta(bus: &Value, stop_remark: Option<&str>, route_time: &str, svc: 
     let has_digit = time_text.chars().any(|c| c.is_ascii_digit());
     let (minutes, clock, is_arriving, extras) = if has_digit {
         let secs = sec_text.parse::<i64>().unwrap_or(0);
-        let mins = clamp_minutes(secs);
+        let mins = secs_to_minutes_clamped(secs);
         (
             Some(mins),
             clock_plus_minutes(route_time, i64::from(mins)),

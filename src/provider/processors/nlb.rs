@@ -2,8 +2,8 @@
 //! `departed`/`noGPS` scheduled flag).
 
 use super::{
-    EtaQuery, ProcessorError, clamp_minutes, clock_hhmm, error_row, field_string, parse_ts_seconds,
-    service_type_or,
+    EtaQuery, ProcessorError, clock_hhmm, error_row, field_string, parse_ts_seconds,
+    secs_to_minutes_clamped, service_type_or,
 };
 use crate::contracts::eta::{Eta, EtaError, Transport};
 use serde_json::Value;
@@ -61,7 +61,7 @@ pub fn process_nlb(payload: &Value, query: &EtaQuery) -> Result<Vec<Eta>, Proces
         out.push(Eta {
             transport: Transport::Nlb,
             service_type: svc.clone(),
-            minutes: diff.map(clamp_minutes),
+            minutes: diff.map(secs_to_minutes_clamped),
             clock: clock_hhmm(time),
             extras: variant.map(str::to_string),
             is_scheduled: !(departed && no_gps),
