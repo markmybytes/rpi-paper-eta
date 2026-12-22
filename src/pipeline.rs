@@ -9,12 +9,13 @@
 //! the `~` badge; the immediate error template exists only when nothing was
 //! ever fetched this boot.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::config::Config;
 use crate::contracts::eta::{Eta, EtaFormat, Transport};
@@ -23,6 +24,7 @@ use crate::contracts::panel::{PanelDescriptor, find_panel};
 use crate::contracts::schedule::{Bookmark, BookmarkGroup, BookmarkKey, RefreshLog, Schedule};
 use crate::display::{ActorConfig, DisplayError, DisplayHandle, RefreshKind, TickContext};
 use crate::panel::emu::EmuBackend;
+use crate::provider::cache::ReferenceCacheStore;
 use crate::provider::clock::{Freshness, TimeSource, classify_age, wall_clock_sane};
 use crate::provider::processors::ctb::process_ctb;
 use crate::provider::processors::gmb::process_gmb;
@@ -64,6 +66,9 @@ pub enum TickOutcome {
         stale: bool,
         error_message: Option<String>,
         refresh_log_id: i64,
+        /// First non-error row's resolved destination (bilingual), for the
+        /// dev harness line and tests.
+        first_row_destination: Option<Bilingual>,
     },
 }
 
@@ -97,6 +102,8 @@ pub struct Pipeline {
     config: PipelineConfig,
     last_good: HashMap<i64, LastGood>,
     health: crate::provider::transport::HealthFsm,
+    ref_caches: HashMap<(Transport, String), ReferenceCacheStore>,
+    ref_loaded: HashSet<(Transport, String)>,
 }
 
 impl Pipeline {
@@ -106,6 +113,8 @@ impl Pipeline {
             config,
             last_good: HashMap::new(),
             health: crate::provider::transport::HealthFsm::default(),
+            ref_caches: HashMap::new(),
+            ref_loaded: HashSet::new(),
         }
     }
 
@@ -126,6 +135,9 @@ impl Pipeline {
             return Ok(TickOutcome::ClockUnsane);
         }
         let mono_now = clock.monotonic_now();
+        let now_wall_unix = now_wall
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         let bookmarks: Vec<Bookmark> = storage
             .list_bookmarks(schedule.group_id)?
             .into_iter()
@@ -133,7 +145,7 @@ impl Pipeline {
             .collect();
         let title = group_title(storage, schedule.group_id)?;
 
-        let fetched = fetch_all(transport, &bookmarks);
+        let fetched = self.fetch_rows(transport, &bookmarks, now_wall_unix, mono_now);
         let prepared = self.prepare_model(schedule, &bookmarks, fetched, title, mono_now)?;
 
         let geometry = PanelGeometry {
@@ -144,6 +156,10 @@ impl Pipeline {
         };
         let output = render(&prepared.model, &prepared.template, geometry)?;
         let frame_hash = output.frame.content_hash();
+        let first_row_destination = prepared.model.rows.iter().find_map(|row| {
+            let d = &row.destination;
+            (!d.en.is_empty() || !d.zh_hant.is_empty()).then(|| d.clone())
+        });
         let ctx = TickContext {
             schedule: schedule.clone(),
             model: prepared.model,
@@ -170,6 +186,7 @@ impl Pipeline {
             stale: prepared.stale,
             error_message: prepared.error_message,
             refresh_log_id,
+            first_row_destination,
         })
     }
 
@@ -345,21 +362,590 @@ fn group_title(
         .map(|g| g.name))
 }
 
-fn fetch_all(transport: &dyn HttpTransport, bookmarks: &[Bookmark]) -> Result<Vec<EtaRow>, String> {
-    let mut rows = Vec::new();
-    for bookmark in bookmarks {
-        let etas = fetch_bookmark(transport, bookmark).map_err(|e| {
-            format!(
-                "{} {} @ {}: {e}",
-                bookmark.key.transport, bookmark.key.route_no, bookmark.key.stop_id
-            )
-        })?;
-        rows.extend(
-            etas.iter()
-                .map(|eta| eta_to_row(&bookmark.key.route_no, eta)),
-        );
+struct ResolveCtx<'a> {
+    http: &'a dyn HttpTransport,
+    now_wall: u64,
+    mono_now: Instant,
+}
+
+struct ResolvedNames {
+    destination: Bilingual,
+    stop_label: Option<Bilingual>,
+}
+
+impl Pipeline {
+    fn fetch_rows(
+        &mut self,
+        http: &dyn HttpTransport,
+        bookmarks: &[Bookmark],
+        now_wall: u64,
+        mono_now: Instant,
+    ) -> Result<Vec<EtaRow>, String> {
+        let multi_stop = routes_with_multiple_stops(bookmarks);
+        let ctx = ResolveCtx {
+            http,
+            now_wall,
+            mono_now,
+        };
+        let mut rows = Vec::new();
+        for bookmark in bookmarks {
+            let etas = fetch_bookmark(http, bookmark).map_err(|e| {
+                format!(
+                    "{} {} @ {}: {e}",
+                    bookmark.key.transport, bookmark.key.route_no, bookmark.key.stop_id
+                )
+            })?;
+            let need_stop =
+                multi_stop.contains(&(bookmark.key.transport, bookmark.key.route_no.clone()));
+            let names = self.resolve_names(&ctx, bookmark, need_stop);
+            rows.extend(etas.iter().map(|eta| {
+                eta_to_row(
+                    &bookmark.key.route_no,
+                    eta,
+                    &names.destination,
+                    names.stop_label.as_ref(),
+                )
+            }));
+        }
+        Ok(rows)
     }
-    Ok(rows)
+
+    fn resolve_names(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        bookmark: &Bookmark,
+        need_stop: bool,
+    ) -> ResolvedNames {
+        let bq = query_from_bookmark(bookmark);
+        let transport = bq.transport;
+        let query = &bq.query;
+        let destination = match transport {
+            Transport::Kmb => self.kmb_destination(ctx, query),
+            Transport::Ctb => self.ctb_destination(ctx, query),
+            Transport::Nlb => self.nlb_destination(ctx, query),
+            Transport::Gmb => self.gmb_destination(ctx, query),
+            Transport::MtrHeavy => self.mtr_heavy_destination(ctx, query),
+            Transport::MtrLrt => self.mtr_lrt_destination(ctx, query),
+            // MTR bus live ETA is POST-only and MarDep has no reference API;
+            // both fall through to the raw-id fallback with a log line.
+            Transport::MtrBus | Transport::MarDep => None,
+        }
+        .unwrap_or_else(|| unresolved_name(bookmark, "destination"));
+        let stop_label = if need_stop {
+            let stop = match transport {
+                Transport::Kmb => self.kmb_stop_name(ctx, bookmark, query),
+                Transport::Ctb => self.ctb_stop_name(ctx, query),
+                Transport::Nlb => self.nlb_stop_name(ctx, query),
+                Transport::Gmb => self.gmb_stop_name(ctx, query),
+                Transport::MtrHeavy => self.mtr_heavy_stop_name(ctx, query),
+                Transport::MtrLrt => self.mtr_lrt_stop_name(ctx, query),
+                Transport::MtrBus | Transport::MarDep => None,
+            };
+            Some(stop.unwrap_or_else(|| unresolved_name(bookmark, "stop name")))
+        } else {
+            None
+        };
+        ResolvedNames {
+            destination,
+            stop_label,
+        }
+    }
+
+    /// Load `<storage>/cache/<provider>/<name>.json` via the validated-swap
+    /// `ReferenceCacheStore`, populating it from the GET endpoint once when
+    /// missing. Any failure is non-fatal: the caller falls back to the raw
+    /// stop id and logs the gap.
+    fn cached_reference<F>(
+        &mut self,
+        kind: Transport,
+        name: &str,
+        url: &str,
+        ctx: &ResolveCtx<'_>,
+        transform: F,
+    ) -> Option<BTreeMap<String, Value>>
+    where
+        F: FnOnce(&[u8]) -> Option<BTreeMap<String, Value>>,
+    {
+        let key = (kind, name.to_owned());
+        let storage_dir = self.config.storage_dir.clone();
+        let store = self
+            .ref_caches
+            .entry(key.clone())
+            .or_insert_with(|| ReferenceCacheStore::new(&storage_dir, kind, name));
+        if self.ref_loaded.insert(key) {
+            let _ = store.load(ctx.mono_now);
+        }
+        if let Some(cache) = store.current() {
+            return Some(cache.entries.clone());
+        }
+        let body = match ctx.http.fetch(url) {
+            Ok(body) => body,
+            Err(err) => {
+                eprintln!("pipeline: reference fetch failed ({kind} {name}): {err}");
+                return None;
+            }
+        };
+        let entries = transform(&body)?;
+        if entries.is_empty() {
+            return None;
+        }
+        if let Err(err) = store.store_entries(&entries, ctx.now_wall, ctx.mono_now) {
+            eprintln!("pipeline: reference cache write failed ({kind} {name}): {err}");
+            return None;
+        }
+        store.current().map(|cache| cache.entries.clone())
+    }
+
+    fn kmb_destination(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let entries = self.cached_reference(
+            Transport::Kmb,
+            "routes",
+            "https://data.etabus.gov.hk/v1/transport/kmb/route/",
+            ctx,
+            |body| {
+                let value: Value = serde_json::from_slice(body).ok()?;
+                let rows = value.get("data")?.as_array()?;
+                let mut entries = BTreeMap::new();
+                for row in rows {
+                    let (Some(route), Some(bound), Some(service)) = (
+                        str_field(row, "route"),
+                        str_field(row, "bound"),
+                        str_field(row, "service_type"),
+                    ) else {
+                        continue;
+                    };
+                    entries.insert(format!("{route}|{bound}|{service}"), row.clone());
+                }
+                (!entries.is_empty()).then_some(entries)
+            },
+        )?;
+        let bound = direction_bound(query.direction);
+        let service = if query.service_type.is_empty() {
+            "1"
+        } else {
+            query.service_type.as_str()
+        };
+        let row = entries
+            .get(&format!("{}|{bound}|{service}", query.route))
+            .or_else(|| {
+                let prefix = format!("{}|{bound}|", query.route);
+                entries
+                    .iter()
+                    .find(|(key, _)| key.starts_with(&prefix))
+                    .map(|(_, value)| value)
+            })?;
+        names_from(str_field(row, "dest_en"), str_field(row, "dest_tc"))
+    }
+
+    fn kmb_stop_name(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        bookmark: &Bookmark,
+        query: &EtaQuery,
+    ) -> Option<Bilingual> {
+        let service = if query.service_type.is_empty() {
+            "1".to_owned()
+        } else {
+            query.service_type.clone()
+        };
+        let stop_id = if query.stop.parse::<u32>().is_ok() && query.stop_seq.is_some() {
+            let dir_word = direction_word(query.direction);
+            let seq = query.stop_seq? + 1;
+            let name = format!("route-stop-{}-{dir_word}-{service}", query.route);
+            let url = format!(
+                "https://data.etabus.gov.hk/v1/transport/kmb/route-stop/{}/{dir_word}/{service}",
+                query.route
+            );
+            let entries = self.cached_reference(Transport::Kmb, &name, &url, ctx, |body| {
+                let value: Value = serde_json::from_slice(body).ok()?;
+                let rows = value.get("data")?.as_array()?;
+                let mut entries = BTreeMap::new();
+                for row in rows {
+                    if let Some(seq) = row_seq(row) {
+                        entries.insert(format!("{seq:04}"), row.clone());
+                    }
+                }
+                (!entries.is_empty()).then_some(entries)
+            })?;
+            let stop = entries
+                .values()
+                .find(|row| row_seq(row) == Some(i64::from(seq)))?;
+            str_field(stop, "stop")?.to_owned()
+        } else {
+            bookmark.key.stop_id.clone()
+        };
+        let name = format!("stop-{stop_id}");
+        let url = format!("https://data.etabus.gov.hk/v1/transport/kmb/stop/{stop_id}");
+        let entries = self.cached_reference(Transport::Kmb, &name, &url, ctx, |body| {
+            let value: Value = serde_json::from_slice(body).ok()?;
+            let data = value.get("data")?;
+            let mut entries = BTreeMap::new();
+            entries.insert("stop".to_owned(), data.clone());
+            Some(entries)
+        })?;
+        let row = entries.get("stop")?;
+        names_from(str_field(row, "name_en"), str_field(row, "name_tc"))
+    }
+
+    fn ctb_stop_list(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        route: &str,
+        dir_word: &str,
+    ) -> Option<BTreeMap<String, Value>> {
+        let name = format!("route-stop-{route}-{dir_word}");
+        let url = format!(
+            "https://rt.data.gov.hk/v2/transport/citybus/route-stop/ctb/{route}/{dir_word}"
+        );
+        self.cached_reference(Transport::Ctb, &name, &url, ctx, |body| {
+            let value: Value = serde_json::from_slice(body).ok()?;
+            let rows = value.get("data")?.as_array()?;
+            let mut entries = BTreeMap::new();
+            for row in rows {
+                if let Some(seq) = row_seq(row) {
+                    entries.insert(format!("{seq:04}"), row.clone());
+                }
+            }
+            (!entries.is_empty()).then_some(entries)
+        })
+    }
+
+    fn ctb_stop_detail(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        stop_id: &str,
+    ) -> Option<BTreeMap<String, Value>> {
+        let name = format!("stop-{stop_id}");
+        let url = format!("https://rt.data.gov.hk/v2/transport/citybus/stop/{stop_id}");
+        self.cached_reference(Transport::Ctb, &name, &url, ctx, |body| {
+            let value: Value = serde_json::from_slice(body).ok()?;
+            let data = value.get("data")?;
+            let mut entries = BTreeMap::new();
+            entries.insert("stop".to_owned(), data.clone());
+            Some(entries)
+        })
+    }
+
+    fn ctb_destination(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let dir_word = direction_word(query.direction);
+        let list = self.ctb_stop_list(ctx, &query.route, dir_word)?;
+        let terminus = list.values().next_back()?;
+        let stop_id = str_field(terminus, "stop")?;
+        let detail = self.ctb_stop_detail(ctx, stop_id)?;
+        let row = detail.get("stop")?;
+        names_from(str_field(row, "name_en"), str_field(row, "name_tc"))
+    }
+
+    fn ctb_stop_name(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let detail = self.ctb_stop_detail(ctx, &query.stop)?;
+        let row = detail.get("stop")?;
+        names_from(str_field(row, "name_en"), str_field(row, "name_tc"))
+    }
+
+    fn nlb_stop_list(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        route: &str,
+    ) -> Option<BTreeMap<String, Value>> {
+        let name = format!("stops-route-{route}");
+        let url =
+            format!("https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=list&routeId={route}");
+        self.cached_reference(Transport::Nlb, &name, &url, ctx, |body| {
+            let value: Value = serde_json::from_slice(body).ok()?;
+            let rows = value.get("stops")?.as_array()?;
+            let mut entries = BTreeMap::new();
+            for (idx, row) in rows.iter().enumerate() {
+                entries.insert(format!("{idx:04}"), row.clone());
+            }
+            (!entries.is_empty()).then_some(entries)
+        })
+    }
+
+    fn nlb_destination(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let list = self.nlb_stop_list(ctx, &query.route)?;
+        let terminus = list.values().next_back()?;
+        names_from(
+            str_field(terminus, "stopName_e"),
+            str_field(terminus, "stopName_c"),
+        )
+    }
+
+    fn nlb_stop_name(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let list = self.nlb_stop_list(ctx, &query.route)?;
+        let row = list
+            .values()
+            .find(|row| scalar_string(row.get("stopId")).as_deref() == Some(query.stop.as_str()))?;
+        names_from(str_field(row, "stopName_e"), str_field(row, "stopName_c"))
+    }
+
+    fn gmb_stop_list(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        route: &str,
+        route_seq: i64,
+    ) -> Option<BTreeMap<String, Value>> {
+        let name = format!("route-stop-{route}-{route_seq}");
+        let url = format!("https://data.etagmb.gov.hk/route-stop/{route}/{route_seq}");
+        self.cached_reference(Transport::Gmb, &name, &url, ctx, |body| {
+            let value: Value = serde_json::from_slice(body).ok()?;
+            let rows = value.get("data")?.get("route_stops")?.as_array()?;
+            let mut entries = BTreeMap::new();
+            for row in rows {
+                if let Some(seq) = row_seq(row) {
+                    entries.insert(format!("{seq:04}"), row.clone());
+                }
+            }
+            (!entries.is_empty()).then_some(entries)
+        })
+    }
+
+    fn gmb_destination(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let route_seq = i64::from(query.direction.gmb_route_seq());
+        let list = self.gmb_stop_list(ctx, &query.route, route_seq)?;
+        let terminus = list.values().next_back()?;
+        names_from(
+            str_field(terminus, "name_en"),
+            str_field(terminus, "name_tc"),
+        )
+    }
+
+    fn gmb_stop_name(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let route_seq = i64::from(query.direction.gmb_route_seq());
+        let list = self.gmb_stop_list(ctx, &query.route, route_seq)?;
+        let row = list
+            .values()
+            .find(|row| scalar_string(row.get("stop_id")).as_deref() == Some(query.stop.as_str()))
+            .or_else(|| {
+                let want = i64::from(query.stop_seq?) + 1;
+                list.values().find(|row| row_seq(row) == Some(want))
+            })?;
+        names_from(str_field(row, "name_en"), str_field(row, "name_tc"))
+    }
+
+    fn mtr_heavy_reference(&mut self, ctx: &ResolveCtx<'_>) -> Option<BTreeMap<String, Value>> {
+        self.cached_reference(
+            Transport::MtrHeavy,
+            "lines-and-stations",
+            "https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv",
+            ctx,
+            |body| {
+                let text = std::str::from_utf8(body).ok()?;
+                let mut entries = BTreeMap::new();
+                for line in text.lines().skip(1) {
+                    let fields = parse_csv_line(line);
+                    if fields.len() < 7 {
+                        continue;
+                    }
+                    let Some(seq) = csv_seq(&fields[6]) else {
+                        continue;
+                    };
+                    let obj = serde_json::json!({
+                        "zh": fields[4],
+                        "en": fields[5],
+                        "code": fields[2],
+                    });
+                    let line_key = format!("line|{}|{}|{seq:04}", fields[0], fields[1]);
+                    entries.insert(line_key, obj.clone());
+                    entries
+                        .entry(format!("station|{}", fields[2].to_ascii_uppercase()))
+                        .or_insert(obj);
+                }
+                (!entries.is_empty()).then_some(entries)
+            },
+        )
+    }
+
+    fn mtr_heavy_destination(
+        &mut self,
+        ctx: &ResolveCtx<'_>,
+        query: &EtaQuery,
+    ) -> Option<Bilingual> {
+        let entries = self.mtr_heavy_reference(ctx)?;
+        let line = query.route.to_ascii_uppercase();
+        let direction = match query.direction.mtr_bound() {
+            "UP" => "UT",
+            "DOWN" => "DT",
+            _ => return None,
+        };
+        let prefix = format!("line|{line}|{direction}|");
+        let last = entries
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, value)| value)
+            .next_back()?;
+        names_from(str_field(last, "en"), str_field(last, "zh"))
+    }
+
+    fn mtr_heavy_stop_name(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let entries = self.mtr_heavy_reference(ctx)?;
+        let key = format!("station|{}", query.stop.to_ascii_uppercase());
+        let row = entries.get(&key)?;
+        names_from(str_field(row, "en"), str_field(row, "zh"))
+    }
+
+    fn mtr_lrt_reference(&mut self, ctx: &ResolveCtx<'_>) -> Option<BTreeMap<String, Value>> {
+        self.cached_reference(
+            Transport::MtrLrt,
+            "lrt-routes-stops",
+            "https://opendata.mtr.com.hk/data/light_rail_routes_and_stops.csv",
+            ctx,
+            |body| {
+                let text = std::str::from_utf8(body).ok()?;
+                let mut entries = BTreeMap::new();
+                for line in text.lines().skip(1) {
+                    let fields = parse_csv_line(line);
+                    if fields.len() < 7 {
+                        continue;
+                    }
+                    let Some(seq) = csv_seq(&fields[6]) else {
+                        continue;
+                    };
+                    let obj = serde_json::json!({"zh": fields[4], "en": fields[5]});
+                    entries.insert(
+                        format!("route|{}|{}|{seq:04}", fields[0], fields[1]),
+                        obj.clone(),
+                    );
+                    entries
+                        .entry(format!("stop|{}", fields[3]))
+                        .or_insert_with(|| obj.clone());
+                    entries
+                        .entry(format!("stop_code|{}", fields[2].to_ascii_uppercase()))
+                        .or_insert(obj);
+                }
+                (!entries.is_empty()).then_some(entries)
+            },
+        )
+    }
+
+    fn mtr_lrt_destination(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let entries = self.mtr_lrt_reference(ctx)?;
+        let direction = match query.direction {
+            Direction::Outbound => "1",
+            Direction::Inbound => "2",
+        };
+        let prefix = format!("route|{}|{direction}|", query.route);
+        let last = entries
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, value)| value)
+            .next_back()?;
+        names_from(str_field(last, "en"), str_field(last, "zh"))
+    }
+
+    fn mtr_lrt_stop_name(&mut self, ctx: &ResolveCtx<'_>, query: &EtaQuery) -> Option<Bilingual> {
+        let entries = self.mtr_lrt_reference(ctx)?;
+        let row = entries
+            .get(&format!("stop|{}", query.stop))
+            .or_else(|| entries.get(&format!("stop_code|{}", query.stop.to_ascii_uppercase())))?;
+        names_from(str_field(row, "en"), str_field(row, "zh"))
+    }
+}
+
+fn routes_with_multiple_stops(bookmarks: &[Bookmark]) -> HashSet<(Transport, String)> {
+    let mut stops: HashMap<(Transport, String), HashSet<String>> = HashMap::new();
+    for bookmark in bookmarks {
+        stops
+            .entry((bookmark.key.transport, bookmark.key.route_no.clone()))
+            .or_default()
+            .insert(bookmark.key.stop_id.clone());
+    }
+    stops
+        .into_iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .map(|(key, _)| key)
+        .collect()
+}
+
+fn unresolved_name(bookmark: &Bookmark, what: &str) -> Bilingual {
+    let raw = &bookmark.key.stop_id;
+    eprintln!(
+        "pipeline: unresolved {what} for {} {} @ {raw} (falling back to raw stop id)",
+        bookmark.key.transport, bookmark.key.route_no
+    );
+    Bilingual {
+        en: raw.clone(),
+        zh_hant: raw.clone(),
+    }
+}
+
+fn names_from(en: Option<&str>, zh: Option<&str>) -> Option<Bilingual> {
+    let en = en?.trim();
+    let zh = zh?.trim();
+    if en.is_empty() || zh.is_empty() {
+        return None;
+    }
+    Some(Bilingual {
+        en: en.to_owned(),
+        zh_hant: zh.to_owned(),
+    })
+}
+
+fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn scalar_string(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(s) => Some(s.trim().to_owned()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn row_seq(row: &Value) -> Option<i64> {
+    match row.get("seq").or_else(|| row.get("stop_seq"))? {
+        Value::Number(n) => n.as_i64(),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+fn csv_seq(text: &str) -> Option<i64> {
+    let value: f64 = text.trim().parse().ok()?;
+    if !value.is_finite() || value.fract() != 0.0 {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let seq = value as i64;
+    Some(seq)
+}
+
+fn direction_bound(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Outbound => "O",
+        Direction::Inbound => "I",
+    }
+}
+
+fn direction_word(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Outbound => "outbound",
+        Direction::Inbound => "inbound",
+    }
+}
+
+/// Tiny CSV field splitter (quoted fields only; the MTR reference CSVs quote
+/// headers and contain no escaped quotes in values).
+fn parse_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for ch in line.trim().chars() {
+        match ch {
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                fields.push(current.trim().to_owned());
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    fields.push(current.trim().to_owned());
+    fields
 }
 
 fn fetch_bookmark(transport: &dyn HttpTransport, bookmark: &Bookmark) -> Result<Vec<Eta>, String> {
@@ -463,18 +1049,17 @@ fn dispatch_processor(
     }
 }
 
-fn eta_to_row(route_label: &str, eta: &Eta) -> EtaRow {
-    // shortcut: Eta/Bookmark contracts carry no destination or stop-name
-    // strings yet (v1 read them from route caches); render blank destination
-    // and no stop label until the M4 route-reference integration.
+fn eta_to_row(
+    route_label: &str,
+    eta: &Eta,
+    destination: &Bilingual,
+    stop_label: Option<&Bilingual>,
+) -> EtaRow {
     EtaRow {
         route_label: route_label.to_owned(),
-        destination: Bilingual {
-            en: String::new(),
-            zh_hant: String::new(),
-        },
+        destination: destination.clone(),
         transport: eta.transport,
-        stop_label: None,
+        stop_label: stop_label.cloned(),
         minutes: eta.minutes,
         clock: eta.clock.clone(),
         extras: eta.extras.as_ref().map(|text| Bilingual {
@@ -856,10 +1441,14 @@ pub fn describe_outcome(outcome: &TickOutcome) -> String {
             stale,
             error_message,
             refresh_log_id,
+            first_row_destination,
             ..
         } => format!(
-            "template={template_id} layout={layout} hash={} partial={is_partial} stale={stale} log={refresh_log_id} error={}",
+            "template={template_id} layout={layout} hash={} partial={is_partial} stale={stale} log={refresh_log_id} dest={} error={}",
             frame_hash.map_or_else(|| "-".to_owned(), |h| format!("{h:016x}")),
+            first_row_destination
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), |d| format!("{} / {}", d.en, d.zh_hant),),
             error_message.as_deref().unwrap_or("-")
         ),
     }
@@ -1047,8 +1636,17 @@ mod tests {
         .unwrap();
         let query = query_from_bookmark(&kmb_bookmark());
         let etas = dispatch_processor(Transport::Kmb, &fixture, &query.query).unwrap();
-        let rows: Vec<EtaRow> = etas.iter().map(|e| eta_to_row("1", e)).collect();
+        let destination = Bilingual {
+            en: "STAR FERRY".into(),
+            zh_hant: "尖沙咀碼頭".into(),
+        };
+        let rows: Vec<EtaRow> = etas
+            .iter()
+            .map(|e| eta_to_row("1", e, &destination, None))
+            .collect();
         assert_ne!(rows.len(), 0);
+        assert_ne!(rows[0].destination.en, "");
+        assert_ne!(rows[0].destination.zh_hant, "");
         let template = scheduler::resolve_layout(
             &schedule.layout,
             &descriptor,
@@ -1091,6 +1689,7 @@ mod tests {
                 error_message,
                 refresh_log_id,
                 is_partial,
+                first_row_destination,
                 ..
             } => {
                 assert_eq!(template_id, "wide.mixed");
@@ -1098,6 +1697,7 @@ mod tests {
                 assert!(!stale);
                 assert!(error_message.is_none());
                 assert!(!is_partial);
+                assert_eq!(first_row_destination, Some(destination.clone()));
                 assert_eq!(frame_hash, Some(expected.frame.content_hash()));
                 assert_eq!(
                     frames.lock().unwrap().as_slice(),
@@ -1306,6 +1906,197 @@ mod tests {
         assert_eq!(count, 0);
         handle.shutdown().await;
         storage.close().unwrap();
+        let _ = std::fs::remove_dir_all(&storage_dir);
+    }
+
+    fn bookmark(
+        transport: Transport,
+        route: &str,
+        stop: &str,
+        direction: u8,
+        service_type: &str,
+    ) -> Bookmark {
+        Bookmark {
+            id: 0,
+            group_id: None,
+            key: BookmarkKey {
+                transport,
+                route_no: route.into(),
+                direction,
+                service_type: service_type.into(),
+                stop_id: stop.into(),
+                locale: "zh_Hant_HK".into(),
+            },
+            ordering: 0,
+            enabled: true,
+            created_at: None,
+            updated_at: None,
+        }
+    }
+
+    #[test]
+    fn reference_resolvers_cover_getable_providers_and_log_fallback() {
+        let storage_dir = temp_dir("refs");
+        let transport = replay_transport_from_provider_fixtures(&fixtures_dir()).unwrap();
+        let mut pipeline = Pipeline::new(config(&storage_dir, "epd3in7", Locale::En));
+        let ctx = ResolveCtx {
+            http: &transport,
+            now_wall: 1_800_000_000,
+            mono_now: Instant::now(),
+        };
+        let assert_non_empty = |names: &ResolvedNames, label: &str| {
+            assert_ne!(names.destination.en, "", "{label} dest en");
+            assert_ne!(names.destination.zh_hant, "", "{label} dest zh");
+            let stop = names.stop_label.as_ref().expect("stop label resolved");
+            assert_ne!(stop.en, "", "{label} stop en");
+            assert_ne!(stop.zh_hant, "", "{label} stop zh");
+        };
+
+        let kmb = bookmark(Transport::Kmb, "1", "0", 1, "1");
+        let names = pipeline.resolve_names(&ctx, &kmb, true);
+        assert_eq!(names.destination.en, "STAR FERRY");
+        assert_eq!(names.destination.zh_hant, "尖沙咀碼頭");
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.en.as_str()),
+            Some("CHUK YUEN ESTATE BUS TERMINUS")
+        );
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.zh_hant.as_str()),
+            Some("竹園邨總站")
+        );
+
+        let ctb = bookmark(Transport::Ctb, "1", "001027", 2, "");
+        let names = pipeline.resolve_names(&ctx, &ctb, true);
+        assert_eq!(names.destination.en, "Central (Macao Ferry)");
+        assert_eq!(names.destination.zh_hant, "中環 (港澳碼頭)");
+        assert_non_empty(&names, "ctb");
+
+        let nlb = bookmark(Transport::Nlb, "1", "1", 1, "1");
+        let names = pipeline.resolve_names(&ctx, &nlb, true);
+        assert_non_empty(&names, "nlb");
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.en.as_str()),
+            Some("Mui Wo Ferry Pier")
+        );
+
+        let gmb = bookmark(Transport::Gmb, "2006408", "1", 1, "1");
+        let names = pipeline.resolve_names(&ctx, &gmb, true);
+        assert_eq!(names.destination.en, "Hong Kong Station Minibus Terminus");
+        assert_eq!(names.destination.zh_hant, "香港站小巴總站");
+        assert_non_empty(&names, "gmb");
+
+        let heavy = bookmark(Transport::MtrHeavy, "TWL", "TST", 2, "");
+        let names = pipeline.resolve_names(&ctx, &heavy, true);
+        assert_eq!(names.destination.en, "Tsuen Wan");
+        assert_eq!(names.destination.zh_hant, "荃灣");
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.en.as_str()),
+            Some("Tsim Sha Tsui")
+        );
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.zh_hant.as_str()),
+            Some("尖沙咀")
+        );
+
+        let lrt = bookmark(Transport::MtrLrt, "751", "100", 1, "");
+        let names = pipeline.resolve_names(&ctx, &lrt, true);
+        assert_eq!(names.destination.en, "Tin Yat");
+        assert_eq!(names.destination.zh_hant, "天逸");
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.en.as_str()),
+            Some("Siu Hong")
+        );
+        assert_eq!(
+            names.stop_label.as_ref().map(|s| s.zh_hant.as_str()),
+            Some("兆康")
+        );
+
+        // Skipped/none: raw stop-id fallback is non-empty and logged.
+        let bus = bookmark(Transport::MtrBus, "K12", "S1", 1, "default");
+        let names = pipeline.resolve_names(&ctx, &bus, true);
+        assert_eq!(names.destination.en, "S1");
+        assert_eq!(names.destination.zh_hant, "S1");
+        let mardep = bookmark(Transport::MarDep, "", "2", 1, "");
+        let names = pipeline.resolve_names(&ctx, &mardep, true);
+        assert_eq!(names.destination.en, "2");
+
+        // Reference caches were materialized under <storage>/cache/<provider>/.
+        assert!(storage_dir.join("cache/kmb/routes.json").is_file());
+        assert!(
+            storage_dir
+                .join("cache/ctb/route-stop-1-inbound.json")
+                .is_file()
+        );
+        assert!(
+            storage_dir
+                .join("cache/mtr/lines-and-stations.json")
+                .is_file()
+        );
+        assert!(
+            storage_dir
+                .join("cache/lrt/lrt-routes-stops.json")
+                .is_file()
+        );
+        let _ = std::fs::remove_dir_all(&storage_dir);
+    }
+
+    #[test]
+    fn stop_label_only_when_group_has_same_route_at_different_stops() {
+        let single = vec![kmb_bookmark()];
+        assert!(routes_with_multiple_stops(&single).is_empty());
+        let mut second = kmb_bookmark();
+        second.key.stop_id = "1".into();
+        let multi = vec![kmb_bookmark(), second];
+        let keys = routes_with_multiple_stops(&multi);
+        assert!(keys.contains(&(Transport::Kmb, "1".to_owned())));
+        let mut other_route = kmb_bookmark();
+        other_route.key.route_no = "2".into();
+        let unrelated = vec![kmb_bookmark(), other_route];
+        assert!(routes_with_multiple_stops(&unrelated).is_empty());
+    }
+
+    #[tokio::test]
+    async fn dev_harness_fixture_schedules_have_real_destinations() {
+        let storage_dir = temp_dir("dev_fixture");
+        let mut cfg: Config = toml::from_str("").unwrap();
+        cfg.paths.storage_dir = storage_dir.display().to_string();
+        let schedule_file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sched/basic.toml");
+        let reports = dev_run(&schedule_file, Some("epd3in7"), &cfg, &fixtures_dir())
+            .await
+            .unwrap();
+        assert_eq!(reports.len(), 2);
+        let mut saw_kmb_destination = false;
+        for report in &reports {
+            match &report.outcome {
+                TickOutcome::Rendered {
+                    first_row_destination,
+                    ..
+                } => {
+                    let dest = first_row_destination
+                        .as_ref()
+                        .expect("fixture schedule resolves a destination");
+                    assert_ne!(dest.en, "");
+                    assert_ne!(dest.zh_hant, "");
+                    if dest.en == "STAR FERRY" && dest.zh_hant == "尖沙咀碼頭" {
+                        saw_kmb_destination = true;
+                    }
+                }
+                TickOutcome::ClockUnsane => panic!("clock sane"),
+            }
+        }
+        assert!(
+            saw_kmb_destination,
+            "dev harness printed real KMB terminus names"
+        );
+        // Emulator frame files were written for the ticks.
+        let emu_dir = storage_dir.join("emu");
+        let frames = std::fs::read_dir(&emu_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with("-black.bin"))
+            .count();
+        assert!(frames >= 2, "emulator wrote frame plane files: {frames}");
         let _ = std::fs::remove_dir_all(&storage_dir);
     }
 }

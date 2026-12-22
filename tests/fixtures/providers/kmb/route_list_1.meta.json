@@ -1,0 +1,10 @@
+{
+  "provider": "kmb",
+  "name": "route_list_1",
+  "method": "GET",
+  "upstream_url": "https://data.etabus.gov.hk/v1/transport/kmb/route/",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "KMB route list; trimmed to route '1' entries (one O + one I) from the live response."
+}

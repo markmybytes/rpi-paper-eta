@@ -1,0 +1,10 @@
+{
+  "provider": "kmb",
+  "name": "route_stop_1_outbound_1",
+  "method": "GET",
+  "upstream_url": "https://data.etabus.gov.hk/v1/transport/kmb/route-stop/1/outbound/1",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "KMB route 1 outbound service_type 1 stop sequence (stop ids per seq)."
+}

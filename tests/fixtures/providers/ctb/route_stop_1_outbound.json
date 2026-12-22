@@ -1,0 +1,167 @@
+{
+  "type": "RouteStop",
+  "version": "2.0",
+  "generated_timestamp": "2026-12-22T23:22:09+08:00",
+  "data": [
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 1,
+      "stop": "001027",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 2,
+      "stop": "001044",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 3,
+      "stop": "001173",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 4,
+      "stop": "001049",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 5,
+      "stop": "001050",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 6,
+      "stop": "001052",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 7,
+      "stop": "001025",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 8,
+      "stop": "003845",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 9,
+      "stop": "002427",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 10,
+      "stop": "002431",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 11,
+      "stop": "002412",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 12,
+      "stop": "002539",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 13,
+      "stop": "002540",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 14,
+      "stop": "002548",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 15,
+      "stop": "002549",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 16,
+      "stop": "002550",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 17,
+      "stop": "002490",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 18,
+      "stop": "002491",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 19,
+      "stop": "002560",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    },
+    {
+      "co": "CTB",
+      "route": "1",
+      "dir": "O",
+      "seq": 20,
+      "stop": "002403",
+      "data_timestamp": "2026-12-22T05:00:04+08:00"
+    }
+  ]
+}

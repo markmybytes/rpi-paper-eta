@@ -1,0 +1,10 @@
+{
+  "provider": "mtr_lrt",
+  "name": "light_rail_routes_and_stops",
+  "method": "GET",
+  "upstream_url": "https://opendata.mtr.com.hk/data/light_rail_routes_and_stops.csv",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "MTR Light Rail routes and stops CSV (raw CSV body; not JSON)."
+}

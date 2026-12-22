@@ -89,6 +89,119 @@ CAPTURES = [
         None,
         "MarDep cross-boundary ferry arrivals, terminal 2 (HK-Macao Ferry Terminal), arrdep=1 arrivals.",
     ),
+    # --- Reference caches for the model builder (destination / stop names) ---
+    (
+        "kmb",
+        "route_list_1",
+        "GET",
+        "https://data.etabus.gov.hk/v1/transport/kmb/route/",
+        None,
+        "KMB route list; trimmed to route '1' entries (one O + one I) from the live response.",
+    ),
+    (
+        "kmb",
+        "route_stop_1_outbound_1",
+        "GET",
+        "https://data.etabus.gov.hk/v1/transport/kmb/route-stop/1/outbound/1",
+        None,
+        "KMB route 1 outbound service_type 1 stop sequence (stop ids per seq).",
+    ),
+    (
+        "kmb",
+        "route_stop_1_inbound_1",
+        "GET",
+        "https://data.etabus.gov.hk/v1/transport/kmb/route-stop/1/inbound/1",
+        None,
+        "KMB route 1 inbound service_type 1 stop sequence (stop ids per seq).",
+    ),
+    (
+        "kmb",
+        "stop_18492910339410B1",
+        "GET",
+        "https://data.etabus.gov.hk/v1/transport/kmb/stop/18492910339410B1",
+        None,
+        "KMB stop detail: route 1 outbound seq 1 stop id.",
+    ),
+    (
+        "kmb",
+        "stop_9ED7E93749ABAE67",
+        "GET",
+        "https://data.etabus.gov.hk/v1/transport/kmb/stop/9ED7E93749ABAE67",
+        None,
+        "KMB stop detail: route 1 outbound seq 2 stop id.",
+    ),
+    (
+        "ctb",
+        "route_stop_1_outbound",
+        "GET",
+        "https://rt.data.gov.hk/v2/transport/citybus/route-stop/ctb/1/outbound",
+        None,
+        "CTB route 1 outbound stop list (stop ids per seq).",
+    ),
+    (
+        "ctb",
+        "route_stop_1_inbound",
+        "GET",
+        "https://rt.data.gov.hk/v2/transport/citybus/route-stop/ctb/1/inbound",
+        None,
+        "CTB route 1 inbound stop list (stop ids per seq).",
+    ),
+    (
+        "ctb",
+        "stop_002403",
+        "GET",
+        "https://rt.data.gov.hk/v2/transport/citybus/stop/002403",
+        None,
+        "CTB stop detail: route 1 outbound terminus.",
+    ),
+    (
+        "ctb",
+        "stop_001027",
+        "GET",
+        "https://rt.data.gov.hk/v2/transport/citybus/stop/001027",
+        None,
+        "CTB stop detail: route 1 inbound terminus (also the ETA fixture stop).",
+    ),
+    (
+        "nlb",
+        "route_stops_route_1",
+        "GET",
+        "https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=list&routeId=1",
+        None,
+        "NLB routeId 1 stop list (stopId + bilingual stop names).",
+    ),
+    (
+        "gmb",
+        "route_stop_2006408_seq_1",
+        "GET",
+        "https://data.etagmb.gov.hk/route-stop/2006408/1",
+        None,
+        "GMB route_id 2006408 route_seq 1 stop list with bilingual names.",
+    ),
+    (
+        "gmb",
+        "route_stop_2006408_seq_2",
+        "GET",
+        "https://data.etagmb.gov.hk/route-stop/2006408/2",
+        None,
+        "GMB route_id 2006408 route_seq 2 stop list with bilingual names.",
+    ),
+    (
+        "mtr_heavy",
+        "lines_and_stations",
+        "GET",
+        "https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv",
+        None,
+        "MTR heavy rail lines and stations CSV (raw CSV body; not JSON).",
+    ),
+    (
+        "mtr_lrt",
+        "light_rail_routes_and_stops",
+        "GET",
+        "https://opendata.mtr.com.hk/data/light_rail_routes_and_stops.csv",
+        None,
+        "MTR Light Rail routes and stops CSV (raw CSV body; not JSON).",
+    ),
 ]
 
 
@@ -106,10 +219,23 @@ def fetch(method: str, url: str, body: dict | None) -> tuple[int, str]:
         return e.code, e.read().decode("utf-8", errors="replace")
 
 
+def trim_kmb_route_list(provider: str, name: str, parsed):
+    """Keep only route '1' entries so the fixture stays a small snippet."""
+    if provider == "kmb" and name == "route_list_1" and isinstance(parsed, dict):
+        data = parsed.get("data")
+        if isinstance(data, list):
+            parsed = dict(parsed)
+            parsed["data"] = [row for row in data if row.get("route") == "1"]
+    return parsed
+
+
 def main() -> int:
     captured_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    selected = set(sys.argv[1:])
     failures = 0
     for provider, name, method, url, body, note in CAPTURES:
+        if selected and f"{provider}/{name}" not in selected:
+            continue
         out_dir = ROOT / provider
         out_dir.mkdir(parents=True, exist_ok=True)
         try:
@@ -119,6 +245,7 @@ def main() -> int:
             status, text = 0, json.dumps({"capture_error": str(e)})
         try:
             parsed = json.loads(text)
+            parsed = trim_kmb_route_list(provider, name, parsed)
             payload_text = json.dumps(parsed, ensure_ascii=False, indent=2)
         except json.JSONDecodeError:
             payload_text = text
