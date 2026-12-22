@@ -1,72 +1,226 @@
 # rpi-paper-eta v2 — Rewrite Plan
 
-Baseline per `REWRITE_SPEC.md` (2026-11-01). Milestones in dependency order; lanes inside a milestone parallelize. Each milestone names its validation owner. Nothing ships before the previous milestone's checks pass.
+Execution document for `REWRITE_SPEC.md` (baseline 2026-11-01, review-hardened same month).
+The spec is the *what/why*; this file is the *how/when/prove-it*. Where the two disagree, the spec wins and this file gets fixed.
 
-## M0 — Skeleton & contracts (foundation)
-Goal: repo, types, config, CI green — no behavior yet.
+---
 
-- Repo: single binary crate; modules `panel` `render` `provider` `schedule` `web` `config` `state`.
-- **Toolchain + hardware spike (blocking, first)**: pin target (armv6 glibc vs zigbuild musl — one CC path for `ring` + bundled sqlite3); rustls+`ring`+`webpki-roots` pinned, openssl/native-tls banned (`cargo tree` grep in CI); real Zero W spike: HTTPS fetch + idle RSS recorded. The whole rewrite targets this board — toolchain pain is M0 knowledge, not M5 discovery.
-- **Cross-lane contracts (exact structs, no improvisation later)**: `RenderFrame` (bit packing, row stride, channel-order enum, `Arc` ownership + last-frame retention, panel-native planes, rotation ownership), `RenderModel` (view model incl. truncation/overflow policy per template, status-strip payload, max rows), `PanelDescriptor` (+ per-model `RefreshStrategy` hook — spike expresses all 5 seed drivers, reports data vs hook split). Golden round-trip per contract.
-- Shared types: `Eta` row, `EtaFormat`, `Schedule`, `Bookmark`, `RefreshLog`.
-- Fonts pipeline decision: fonttools CI subsetting of NotoSansTC (~1–3 MB static instances), embed strategy, tofu fallback rule.
-- `config.toml` loader (deny-unknown, env/flag overrides), first-run secret auto-gen; service/dev run profiles.
-- **Designer reviews the data model (§9) + `RenderModel` at M0 exit** — cron-picker and screens bind to this schema; catching schema friction in M0, not M4.
-- CI: GitHub Actions in house format (ci.yml + one release workflow, never merged). `ci.yml`: triggers PR + push main + `workflow_call`; no `permissions:` block; no path filters; **no matrix** — jobs per ecosystem, checks ordered cheap→expensive: checkout → `dtolnay/rust-toolchain` (version from `rust-toolchain.toml`, manifest rule) → `rust-cache` → `cargo fmt --check` → `cargo clippy --all-targets --all-features -- -D warnings` → `cargo test`; bump one job per added ecosystem. Release file (`release.yml`): tag `v*` + **`workflow_dispatch` with ref guard** (bare dispatch would publish a ref named `main` — known pitfall, guarded); `concurrency: release-<ref>`, `cancel-in-progress: false`; `permissions: contents: write` at workflow top; `checks` job reuses `ci.yml@main` (the stronger form of the format's two gating options) → build jobs (no matrix — **one job per target**: armv6/armv7/aarch64/x86_64, artifact `<app>.<target>.tar.gz` via `upload-artifact`) → ubuntu publish job: `download-artifact` + merge → `ncipollo/release-action`, `generateReleaseNotes: true`, prerelease sniffed from tag substring; build version injected from `github.ref_name` at link time; zero custom secrets.
-- CI also enforces `cargo audit`/`cargo deny` on schedule (spec §14).
-- Exit: `cargo build && cargo test` green on all targets; config roundtrip test; **Zero W HTTPS + RSS numbers recorded; x86 CJK flex-row → plane spike renders**.
+## 0. How to read this plan
 
-## M1 — Provider layer (highest external risk, starts earliest)
-Goal: reference caches + ETA processors + freshness/health machinery for the realtime set (KMB/LWB, CTB, NLB, GMB, MTR×3, MarDep).
+**Format.** Every milestone is a **gate**: entry criteria (what must already be true), work items (each with an ID, spec reference, estimate, and its own validation), exit criteria (**exact commands + expected results**, plus artifacts produced), and — where a wrong turn is expensive — kill/escalation criteria. A milestone is not "done" when the work feels done; it is done when every exit command runs green and every artifact exists on disk.
 
-- Lane A: transport client (bounded retry, backoff, provider health state machine, configurable User-Agent, replay proxy for tests).
-- Lane B: per-provider reference caches (validated swap writes: parse+sanity → temp file → atomic rename; schema-version int; per-provider TTL floors; route change timestamps via per-entry hash).
-- Lane C: processors for the 8 providers — ported normalization lore (service_type opaque per agency, KMB seq+1 + exact-seq-for-circulars, GMB seq 1-indexed rule, NLB bitmask + routeVariantName → extras, CTB bound synthesis/stop-order caveat, scheduled-vs-realtime flag) — all recording fixtures.
-- Lane D (parallel, no shared writes): CLI smoke tool — fetch via recorded fixtures, print `Eta` rows; becomes the developer's provider debugger.
-- Validation owner: orchestrator. Exit: all providers produce golden `Eta` rows from fixtures; health/TTL/stale states proven in unit tests; zero live network in test suite.
+**Estimates.** `est` = ideal dev-days of AI-assisted work at the code-writing step, human review included, **hardware wait time excluded** (cross-compile round-trips, upstream feed windows, panel shipping). They size sequencing and parallelization, not calendar promises.
 
-## M2 — Render engine & templates
-Goal: HTML(+Tailwind at build)→CSS render pipeline + canonical templates. Depends only on `Eta`/`RenderFrame` types, runs parallel to M1.
+**IDs.** `T<milestone>.<n>` work items; `D<n>` decisions that must be made at a gate; `R<n>` risks (register, §7). Spec references are `S§n` (e.g. `S§6` = spec section 6).
 
-- Lane A: render glue engine — CSS parse (**`lightningcss`**, not `styl` — empty crate) → selector/computed properties → taffy, with text measured via shaping during layout (`unicode-linebreak`), and an actual 1-bit glyph rasterizer (`ab_glyph`/tiny-skia; swash only shapes). Render bench: idle + render RSS on x86; per-arch golden hashes (integer-px rounding at the raster boundary).
-- Lane B: canonical templates — 3 aspect classes × 3 formats, Tailwind compile step producing plain CSS, status strip element, full-screen error template, en/zh typography, route logos.
-- Lane C: golden render tests (spec §11) per template × resolution × channel, with static `EtaFrame` fixtures; template compile errors for out-of-channel colors; layout-overflow warnings surfaced in CI.
-- Validation owner: designer reviews templates (status strip real estate per decision); orchestrator reviews determinism. Exit: identical planes across consecutive runs; 9 templates + error template all render fixtures correctly.
+**Change control.** A work item may not add product features (spec territory) or silently drop one. Deviations get recorded as a one-line note in the milestone's log section at commit time — an undocumented drift here is how rewrites rot.
 
-## M3 — Panel runtime & scheduler
-Goal: real SPI/GPIO path + schedules driving the full refresh pipeline end to end.
+**Execution model.** Lanes map to delegation: A/B/C lanes within a milestone are disjoint write scopes and can run as parallel specialist sessions; the orchestrator owns reconciliation at each gate. `frontend-design` skill load is mandatory before any UI authoring (S§14). Lint/format gates (S§14) run in CI from M0 onward — nobody "adds lint later".
 
-- Lane A: panel registry seeded to parity with v1's 5 working drivers (epd1in02, epd1in54, epd1in54_V2, epd3in7, epd4in2b_V2): pins, channels, partial capability; emulator backend adapter from M2's frame files; `RefreshStrategy` hooks where descriptor data is insufficient (per M0 spike report); shutdown handler (finish in-flight render, persist last-frame hash, crash-loop dedupe).
-- Lane B: display runtime actor — mailbox (`Render`/`Sleep`/`Clear`/`Probe`), state surface (last result, panel type, error, health); single ownership of SPI/GPIO.
-- Lane C: scheduler — real 5-field cron (crontab crate), per-schedule partial-cycle counter, schedule-switch semantics, layout resolution (panel × format × template).
-- Exit: emulator end-to-end test ticks a schedule → fetch (mocked) → render → mailbox → frame file; panel descriptors documented as v1-equivalent; on real hardware (smoke): one fresh + one partial render on at least one physical panel.
+---
 
-## M4 — Web UI (designer lane)
-Goal: user-friendly management interface, en + zh_Hant_HK. **Visual + copy only against the M0-frozen schema** (designer already reviewed §9/`RenderModel` at M0 exit; schema change here = M3 rework).
+## 1. Dependency graph and critical path
 
-- Lane A (designer): **loads the `frontend-design` skill before starting** (spec §14) — management screens per spec §10 — bookmarks/groups CRUD, schedules with redesigned cron-picker UX (semantic selector UI, plain 5-field cron stored), panel configuration (descriptor + rotation + dry run), manual refresh, refresh logs, screen-dump gallery, status page (live + stale badge + provider health + data age).
-- Lane B: i18n via fluent (en + zh_Hant_HK); locale split UI vs ETA data.
-- Lane C: thin JS islands; verify core flows degrade without JS.
-- Exit: designer acceptance checklist pass; no untranslated strings; SSR renders identical logic to v1 features (§13 table).
+```
+T0.1 toolchain spike ──┬─▶ T0.2 contracts ──┬─▶ T1.x providers ──┐
+   (hardware gate)     │   (schema freeze)  │                    ├─▶ T3.x panel+sched ─▶ T4.x web ─▶ T5.x ship
+                      └─▶ T0.3 CI/format   └─▶ T2.x render ────┤
+                                              (runs ∥ T1.x)      │
+T0.4 fonts pipeline ──────────────────────────▶ T2.2 templates ──┘
+```
 
-## M5 — Packaging, dogfooding, release
-- Lane A: installer script + systemd unit (restart policy, watchdog), release artifacts per the M0 house-format spec (armv6/armv7/aarch64/x86_64 `<app>.<target>.tar.gz`, version from tag, no signing/SBOM/attestation — house format ships artifacts + generated notes only; checksum generation is a deliberate one-line addition if wanted).
-- Lane B: docs — install, configure, troubleshoot; §13 parity checklist becomes user-facing "upgrade notes" (clean cut, fresh config).
-- Lane C: dogfood on Pi Zero W + one faster Pi with real panels; record RSS/CPU/idle + partial-refresh behavior.
-- Exit: fresh-Pi install ≤5 min; metrics recorded; live display running as systemd service.
+- **Critical path**: T0.1 → T0.2 → T2.1 (render glue) → T3.1 (panel drivers) → T4.1 (screens) → T5.3 (dogfood). Every estimate below assumes the critical path is never left idle.
+- **Parallel pairs**: T1 ∥ T2 (share only M0 contracts); T4 ∥ T5 tail work.
+- **Hard ordering**: schema freeze (T0.2) precedes *any* M3/M4 work — schema changes after M3 start are rework by definition (this is why the designer reviews S§9 at M0 exit, not M4).
 
-## Ordering
-M0 → (M1 ∥ M2) → M3 → M4 ∥ M5 tail work → release. M1/M2 share only the M0 type contracts.
+Total: **≈ 24–40 ideal dev-days** critical-path, plus hardware wait time.
 
-## Risks
-- CSS-subset renderer edge cases (measurement/clip on 1-bit planes): budgeted calibration pass in M2 lane A; M0 spike pre-proves CJK flex row.
-- Toolchain/crypto on armv6 (`ring` C fallback, glibc vs musl): M0 hardware spike verdict gates all other work — failing there escalates (zig-cc shim or target swap) before lanes start.
-- Upstream feed changes (KMB service_type, GMB IDs): fixtures pinned; route change timestamps surface drift.
-- MTR Bus feed broken upstream (404 CDN-cached): health-down marking; not a release blocker.
-- Template constraints vs designer ambitions (status strip min-height, hide-on-small rule): resolved in M2 exit review, before M4 starts.
+---
 
-## Phase 2 backlog (not committed)
-- Ferry providers (realtime endpoints verified; single-sailing-per-call semantics documented; scheduled-row fallback design if reintroduced).
-- Extended panel registry beyond v1 parity set.
-- Optional web auth token.
-- Timetable display mode (second renderer concept for schedule-only agencies).
+## 2. M0 — Skeleton, contracts, toolchain (gate: *can we build & ship at all?*)
+
+**Entry**: repo exists; nothing else.
+**Est**: 2–4 days. **Blocks everything.**
+
+### Work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T0.1 | **Toolchain + hardware spike** — pin triplet (armv6 glibc vs zigbuild-musl); pin `rustls`+`ring`+`webpki-roots`; add `cargo tree` CI grep banning `native-tls`/openssl; run the spike binary on real Zero W | S§4 | 1–2 | Binary fetches `https://data.gov.hk` on-device; idle RSS recorded to `docs/benchmarks.md` |
+| T0.2 | **Contracts** — exact structs + golden round-trip tests: `RenderFrame` (MSB-first packing, row-stride rule for odd widths, channel-order enum, `Arc` + last-frame retention, panel-native planes, rotation ownership), `RenderModel` (bilingual rows, scheduled/arriving hooks, status-strip payload, max-rows + truncation policy), `PanelDescriptor` (+ `RefreshStrategy` hook; spike all 5 seed drivers, report data-vs-hook split), `Eta`, `EtaFormat`, `Schedule`, `Bookmark`, `RefreshLog` | S§4 | 1 | `cargo test contracts` green; struct docs include a bit-layout table |
+| T0.3 | **CI in house format** — `ci.yml` (PR+push main+`workflow_call`, no matrix, fmt→clippy→test) + `release.yml` (tags `v*`, ref-guarded dispatch, `checks` reuses ci.yml, one build job per target, artifact publish); `cargo audit`/`deny` scheduled | S§11, S§14 | 0.5 | Both workflows pass on a scratch PR; `release.yml` dry-run against a throwaway tag on a fork/branch |
+| T0.4 | **Fonts pipeline** — fonttools CI job: NotoSansTC → static regular+bold instances → HK-glyph subset (~1–3 MB total), embed via `include_bytes!`, tofu-fallback rule implemented | S§6 | 0.5–1 | Subset renders the 1000 most common HK stop names w/ zero tofu (script-checked) |
+| T0.5 | **Config + storage skeleton** — `config.toml` loader (`deny_unknown_fields`, env/flag override, first-run secret, service/dev profiles); storage trait with SQLite backend (WAL, `busy_timeout`); `/healthz` stub | S§8, S§9 | 0.5–1 | Config roundtrip test; unknown-key and unknown-panel-id rejected with clean errors |
+| T0.6 | **Designer schema review** (gate attendee, not code): walks S§9 + `RenderModel`, flags any UX-needed field *now* | S§9 | — | Review notes filed; schema changes land before T0.2 is declared frozen |
+
+### Exit criteria (all must pass, in this order)
+
+```
+cargo build --locked --all-targets                 # zero warnings (CI parity)
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test                                          # includes contract round-trips
+# on the real Zero W, from the cross-built artifact:
+./paper-eta doctor      # prints: toolchain OK, TLS fetch OK, clock sane, RSS < 40 MB
+```
+Artifacts: `docs/benchmarks.md` (Zero W RSS + fetch timing), descriptor-spike report (5 drivers: data vs hook), frozen-contract module with doc-comment bit-layout tables.
+
+### Kill / escalation (D1 — the only go/no-go in the plan)
+
+If neither armv6-glibc nor zigbuild-musl produces a working TLS binary on Zero W: escalate **before any other lane starts**. Options in order: (a) zig-cc shim with pinned `ring` version; (b) `rustls` with pure-Rust provider + reduced cert set; (c) target swap (armv7 minimum, Zero 2 W). Whatever is chosen gets a one-paragraph decision note appended to the spec. **Do not proceed on a target that was never booted.**
+
+---
+
+## 3. M1 — Provider layer (gate: *data is trustworthy without hardware*)
+
+**Entry**: M0 exit. **Est**: 5–8 days. Runs parallel with M2 (disjoint scopes: `provider/` vs `render/`; shared contracts only).
+
+### Work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T1.1 | Transport client — bounded retry + backoff, health state machine (healthy/degraded/down), configurable UA, **replay proxy** (record/replay mode so tests never hit network) | S§7 | 1–2 | Unit tests drive the FSM through up/down transitions; replay mode byte-identical |
+| T1.2 | Reference caches — `<storage>/cache/<provider>/<name>.json`, in-file `schema_version`, validated-swap writes (parse+sanity → temp **same filesystem** → atomic rename), single-writer rule, per-provider minimum fetch interval table, route change timestamps (per-entry hash) | S§7 | 1–2 | Fuzz-ish test: corrupt/empty upstream payload never replaces a good cache |
+| T1.3 | Processors ×8 (KMB/LWB, CTB, NLB, GMB, MTR heavy, MTR LRT, MTR bus, MarDep) — ported lore: service_type opaque, KMB seq+1 + exact-seq-circular, GMB 1-indexed seq, NLB bitmask + `routeVariantName`→extras, CTB bound synthesis + no-positional-zip, scheduled-vs-realtime flag, error taxonomy (bilingual) | S§7 | 2–3 | Each provider: recorded-fixture → golden `Eta` rows |
+| T1.4 | Staleness/clock rules — `generated_timestamp` trust, minimum-interval dedupe, clamp-negative, clock sanity gate (`year > 2025` + `Instant` math + re-derive on jump, first refresh on sync) | S§7 | 1 | Simulated clock-jump tests; frozen-timestamp fixture → stale flag, not error |
+| T1.5 | CLI provider debugger — `paper-eta eta <provider> <route> <stop>` replaying fixtures or live, printing `Eta` rows; this is the M1 exit harness and stays the dev tool forever | S§11 | 0.5 | Demo in exit log |
+
+### Exit criteria
+
+```
+cargo test provider            # all 8 golden processor suites green, zero network
+cargo run -- eta kmb <fixture-args>   # human-readable rows match golden file
+# network quarantine proof: CI job runs tests with network disabled at runner level
+```
+Artifacts: fixture corpus per provider (`tests/fixtures/providers/…`, with capture date + upstream URL noted per file), provider health docs page.
+
+---
+
+## 4. M2 — Render engine & templates (gate: *pixels are deterministic and look right*)
+
+**Entry**: M0 exit (contracts + fonts). **Est**: 6–10 days. Parallel with M1.
+
+### Work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T2.1 | **Render glue engine** — `lightningcss` parse → selector match/computed props → taffy `Style`; text measured via shaping **during** layout (`unicode-linebreak`); swash shapes, `ab_glyph`/tiny-skia rasterizes → 1-bit planes; integer-px rounding at the raster boundary; rotation post-raster; per-channel raster | S§6 | 3–4 | Determinism: same input → identical plane bytes across 3 runs |
+| T2.2 | Canonical templates — 3 aspect classes × 3 formats + full-screen error template; Tailwind compile step (dev machine) producing plain CSS; status strip (min-height one text line, **hidden on panels too small**); en/zh typography; route logos; `has-red` variant class | S§6 | 2–3 | Visual review against v1 screen dumps + new designer mockups |
+| T2.3 | Golden render tests — template × resolution × channel matrix; goldens generated **per target arch**; out-of-channel color = template compile error; layout-overflow warnings fail CI (not just log) | S§11 | 1–2 | Matrix green on x86 + arm targets |
+| T2.4 | Render bench + offline viewer — `paper-eta render --fixture <file> --out dir/` writes PNG previews of every channel; RSS + render-time recorded on x86 and Zero W | S§6, S§2 | 0.5–1 | Numbers appended to `docs/benchmarks.md`; ≤ 30 MB idle confirmed or escalated |
+
+### Exit criteria
+
+```
+cargo test render                     # golden matrix green per arch
+cargo run -- render --fixture tests/fixtures/render/wide_mixed.json --out out/
+# diff out/*.png against reviewed mockups; sha256 of plane files stable across runs
+```
+**Gate review (designer + orchestrator)**: status-strip real estate, truncation behavior at `row_6_eta_3` density, zh linebreaking. Conflicts resolved **here**, before M4 invests in screens.
+Artifacts: 10 templates, golden corpus, benchmarks update, viewer tool.
+
+---
+
+## 5. M3 — Panel runtime & scheduler (gate: *end-to-end without humans*)
+
+**Entry**: M1 ∨ M2 both exited (needs fixtures + renderer). **Est**: 4–6 days.
+
+### Work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T3.1 | Panel drivers — registry from T0.2 spike report: descriptors + `RefreshStrategy` hooks (epd1in02, epd3in7 expected); partial capability flags; `PanelBackend` trait: `SpiBackend` (rppal) + `EmuBackend` (frames→files, same contract) | S§5, S§4 | 1.5–2 | Emulator round-trip per driver; on hardware: fresh + partial render on ≥1 physical panel |
+| T3.2 | Display runtime actor — mailbox (`Render/Sleep/Clear/Probe`), state surface (last result, panel type, error, health), single SPI/GPIO owner; SIGTERM handler finishes in-flight render; last-frame hash persisted (crash-loop dedupe) | S§4, S§5 | 1 | Kill -9 mid-render → restart dedupes (no re-flash) test |
+| T3.3 | Scheduler — real 5-field cron (`crontab` crate), partial-cycle counter, schedule-switch full-refresh semantics, layout resolution (explicit id > per-panel override file > canonical) | S§7, S§9 | 1 | Cron semantics tests incl. the v1 bug case (5th field honored); switch-semantics test |
+| T3.4 | Refresh pipeline assembly — tick = clock gate → fetch (M1) → render (M2) → mailbox (T3.2); refresh-log writes (120/60 trim); screen dumps from retained frame; staleness precedence rule as the only error path | S§7, S§9 | 0.5–1 | Emulator end-to-end: schedule tick with mocked fetch produces the exact frame file |
+
+### Exit criteria
+
+```
+cargo test --features emu     # end-to-end: cron tick → mock fetch → render → frame file
+cargo run --features emu -- dev --schedule tests/fixtures/sched/basic.toml
+# on hardware: one fresh + one partial render, photographed, filed in docs/hardware/
+```
+Artifacts: driver parity notes (vs v1 behavior), end-to-end test, hardware smoke photos.
+
+---
+
+## 6. M4 — Web UI (designer lane) ∥ M5 — Ship (gate: *friendly + installable*)
+
+**Entry M4**: M3 exit + M0 schema freeze intact. **Entry M5**: M3 exit. **Est M4**: 4–7 days; **M5**: 3–5 days. Lanes below run concurrently.
+
+### M4 work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T4.1 | Designer lane (loads `frontend-design` skill first): bookmarks/groups CRUD, schedules with **redesigned cron-picker** (semantic selector, stores plain 5-field cron), panel config (descriptor/rotation/dry-run), manual refresh, refresh logs, screen-dump gallery, status page (stale badge, provider health, data age) | S§10, S§14 | 2–3 | Designer acceptance checklist; save-time validation mirrors config rules |
+| T4.2 | i18n — fluent en + zh_Hant_HK; UI vs ETA-data locale split honored in templates | S§10 | 1 | Zero untranslated strings (CI grep); locale-switch screenshot set |
+| T4.3 | JS islands + no-JS degradation — core flows (view bookmarks/schedule, trigger refresh) work without JS | S§10 | 1–2 | Manual pass with JS disabled, scripted where possible |
+
+### M5 work items
+
+| ID | Work | Spec ref | est | Validation |
+|---|---|---|---|---|
+| T5.1 | Installer + systemd unit (Restart=on-failure, watchdog via `/healthz`), first-run interactive config bootstrap | S§12 | 1–2 | `systemd-analyze verify`; fresh-sd-card install drill |
+| T5.2 | User docs — install/configure/troubleshoot; S§13 parity table becomes the "what changed vs v1" upgrade note (clean cut, no import) | S§12, S§13 | 1 | Docs render check; a stranger-follows-it test on the fresh install |
+| T5.3 | **Dogfood protocol** (§8 below) on Zero W + one faster Pi with real panels | S§12 | 1–2 | Protocol checklist fully ticked, numbers filed |
+
+### Exit (both)
+
+```
+cargo test                       # full suite
+# M4: designer sign-off recorded; no-JS pass noted
+# M5: dogfood protocol all green; tag v2.0.0 pushed → release.yml publishes artifacts
+```
+
+---
+
+## 7. Risk register
+
+| ID | Risk | Trigger signal | Contingency | Owner | Status |
+|---|---|---|---|---|---|
+| R1 | armv6 toolchain/TLS fails both triplets | T0.1 spike fails | D1 escalation ladder (zig-cc → pure-Rust rustls → target swap) | orchestrator | gated at M0 |
+| R2 | Render glue exceeds complexity budget (measurement/clip edge cases) | T2.1 slips >2× est | Reduce CSS subset (drop selectors beyond class) — spec'd subset is a *ceiling*, shrinking is allowed, widening is not | orchestrator | calibration pass budgeted in T2.1 |
+| R3 | Zero W RSS > 30 MB idle | T2.4 bench | Font subset re-cut; drop `red` channel raster for mono panels (lazy); last resort raise the published ceiling with justification | orchestrator | measured at M0 + M2 |
+| R4 | Upstream feed drift (KMB service_type, GMB IDs, MTR bus 404) | fixture replay diverges from live smoke | Health-down marking; re-record fixture; never a release blocker unless a *major* provider breaks | M1 owner | fixtures dated; drift visible via route-ts |
+| R5 | Designer/template conflict (status strip, density) | M2 gate review | Resolution recorded at M2 exit **before** M4 screens exist | designer | checkpoint at M2 |
+| R6 | Schedule rework from late schema change | any schema edit after T0.2 freeze | Freeze rule: post-freeze schema edits need a written rework note + affected-item list | orchestrator | standing rule |
+| R7 | E-ink wear from crash loops | watchdog restart storm observed | Persisted last-frame hash dedupe (T3.2); watchdog timeout ≥ 2× worst render time | M3 owner | designed in |
+
+---
+
+## 8. Dogfood protocol (T5.3 — the release rehearsal)
+
+Run once per release candidate, on real hardware, results filed in `docs/hardware/`:
+
+1. **Fresh install**: flash blank sd-card OS Lite → run installer → ≤ 5 min to a booted service (`systemctl status` active, `/healthz` 200).
+2. **Clock sanity**: boot with no network → verify no render fires until NTP sync (log shows clock gate), then first refresh lands within one cron tick of sync.
+3. **Memory**: idle RSS ≤ 30 MB sustained 1 h (`ps` log); render peak recorded.
+4. **End-to-end**: bookmark a KMB route + an MTR route via web UI from a phone; cron every 2 min; 1 h soak — zero errors in refresh logs, frames advance, screen dumps rotate correctly.
+5. **Partial refresh**: partial-capable panel, partial cycle 5 — observe 4 partials + 1 full per 5 ticks (photo series).
+6. **Failure UX**: block the API endpoint via firewall → stale badge appears ≤ 3 ticks, error screen only past 3× cadence, recovery auto-returns.
+7. **Crash recovery**: `kill -9` mid-render → restart dedupes (no re-flash), logs show retained-frame hit.
+8. **Shutdown**: `systemctl stop` mid-tick → clean finish, panel slept, no half-write artifacts on next start.
+9. **Web UI no-JS pass** on the phone (M4 exit re-verified on-device).
+
+All nine green = release. Any red = fix, restart protocol from the failed step.
+
+---
+
+## 9. Release checklist (definition of done for the whole rewrite)
+
+- [ ] M0–M5 gates all exited; D1 decision note on file if triggered.
+- [ ] `docs/benchmarks.md` has Zero W + secondary Pi numbers (idle, render, fetch).
+- [ ] Dogfood protocol 9/9 green on the exact released artifact.
+- [ ] Tag `v2.0.0` → release workflow published 4 artifacts, notes generated.
+- [ ] User docs complete; upgrade note states clean cut explicitly.
+- [ ] Phase-2 backlog reviewed once: ferries, ESP32 backends, auth, timetable mode, wider panel registry — each explicitly kept or dropped, not silently forgotten.
+
+---
+
+## 10. Phase 2 backlog (not committed; reviewed at release)
+
+- Ferry providers (endpoints verified; single-sailing-per-call; scheduled-row fallback design if reintroduced).
+- `StreamBackend` remote panel (ESP32 blitter) and ESP32-S3 headless fork (seams already exist: `PanelBackend` S§4, storage trait S§8).
+- Extended panel registry beyond the v1 parity five.
+- Optional web auth token; timetable display mode.
