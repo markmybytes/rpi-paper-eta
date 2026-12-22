@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup show
+          rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Dependency ban (no native-tls/openssl; ring required)
+        run: |
+          tree="$(cargo tree --all-features -e normal --locked)"
+          if printf '%s\n' "$tree" | grep -Eq 'native-tls|openssl'; then
+            echo "::error::banned TLS dependency present (native-tls/openssl)"
+            printf '%s\n' "$tree" | grep -E 'native-tls|openssl'
+            exit 1
+          fi
+          if ! printf '%s\n' "$tree" | grep -Eq '(^|[[:space:]])ring v[0-9]'; then
+            echo "::error::ring (the pinned TLS provider) is missing from the dependency tree"
+            exit 1
+          fi
+
+  cross-build-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain and ARM targets
+        run: |
+          rustup show
+          rustup target add arm-unknown-linux-gnueabihf armv7-unknown-linux-gnueabihf aarch64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --locked
+
+      - name: Cross-build armv6 smoke
+        run: cargo zigbuild --locked --target arm-unknown-linux-gnueabihf
