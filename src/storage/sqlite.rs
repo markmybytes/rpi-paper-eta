@@ -152,7 +152,10 @@ fn layout_to_db(layout: &Layout) -> Option<String> {
 // canonical layout string is "<class>.<format>"; override is
 // "override:<panel>.<class>.<format>".
 fn layout_from_db_row(s: Option<String>) -> Option<Layout> {
-    let s = s?;
+    // Spec §9: NULL layout means auto-resolve (the default layout).
+    let Some(s) = s else {
+        return Some(Layout::Auto);
+    };
     if let Some(rest) = s.strip_prefix("override:") {
         let mut parts = rest.split('.');
         let panel = PanelId(parts.next()?.to_owned());
@@ -690,6 +693,63 @@ mod tests {
         assert_eq!(count, 90);
         assert_eq!(min_id, 61);
         assert_eq!(max_id, 150);
+        storage.close().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn layout_auto_roundtrips_via_null_regression() {
+        let path = temp_db("layout-auto");
+        let mut storage = SqliteStorage::open(&path).unwrap();
+        let base = Schedule {
+            id: 0,
+            cron: "0 * * * *".into(),
+            name: None,
+            group_id: None,
+            eta_format: EtaFormat::Mixed,
+            layout: Layout::Auto,
+            is_partial: false,
+            partial_cycle: 1,
+            enabled: true,
+            created_at: None,
+            updated_at: None,
+        };
+        let layouts = [
+            Layout::Auto,
+            Layout::Canonical {
+                class: AspectClass::Square,
+                format: EtaFormat::Absolute,
+            },
+            Layout::OverrideFile {
+                panel: PanelId("epd3in7".into()),
+                class: AspectClass::Wide,
+                format: EtaFormat::Mixed,
+            },
+        ];
+        let mut inserted = Vec::new();
+        for layout in layouts {
+            let saved = storage
+                .upsert_schedule(&Schedule {
+                    layout: layout.clone(),
+                    ..base.clone()
+                })
+                .unwrap();
+            assert_eq!(saved.layout, layout);
+            inserted.push(saved);
+        }
+        // Auto is persisted as SQL NULL (spec §9) and reloads as Auto.
+        let raw_auto: Option<String> = storage
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT layout FROM schedules WHERE id = ?1",
+                [inserted[0].id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw_auto, None);
+        assert_eq!(storage.list_schedules().unwrap(), inserted);
+        assert_eq!(inserted[0].layout, Layout::Auto);
         storage.close().unwrap();
         let _ = std::fs::remove_file(&path);
     }
