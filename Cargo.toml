@@ -35,5 +35,9 @@ png = "0.17"
 # Async runtime for the daemon's four long-lived tasks + display actor (M3).
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Panel SPI/GPIO backend (spec §5): rppal, spidev + gpio-cdev, no C bindings.
+rppal = "0.19"
+
 [dev-dependencies]
 proptest = "1"
