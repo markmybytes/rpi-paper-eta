@@ -17,7 +17,15 @@ use crate::contracts::model::{RenderModel, TruncationPolicy};
 
 /// Logical layout surface: the panel minus rotation (rotation is applied
 /// post-raster, spec §6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Channel-gate direction (clarified 2026-12-22 at the M2 gate): the
+/// template declares the channel UNION it may emit; the panel declares
+/// what it HAS. Red-styled template elements degrade to black ink when
+/// the panel lacks red — a template is refused only if it declares a
+/// channel that is neither Black nor Red, never because a black-only
+/// panel met a red-capable template (that would make `wide.mixed`
+/// unrenderable on epd3in7, the flagship panel — absurd).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelGeometry {
     /// Panel-native width (device pixels, rotation applied).
     pub width: u16,
@@ -25,6 +33,8 @@ pub struct PanelGeometry {
     pub height: u16,
     /// 0 / 90 / 180 / 270, validated at config load.
     pub rotation: u16,
+    /// The panel's channel set (from its descriptor).
+    pub channels: Vec<Channel>,
 }
 
 /// Layout-stage warnings that FAIL CI, not just log (plan T2.3).
