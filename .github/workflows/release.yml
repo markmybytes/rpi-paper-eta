@@ -27,7 +27,7 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             kind: native
-          - target: armv6-unknown-linux-gnueabihf
+          - target: arm-unknown-linux-gnueabihf
             kind: zig
           - target: armv7-unknown-linux-gnueabihf
             kind: zig

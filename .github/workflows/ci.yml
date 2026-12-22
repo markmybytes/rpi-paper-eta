@@ -53,7 +53,7 @@ jobs:
       - name: Install pinned Rust toolchain and ARM targets
         run: |
           rustup show
-          rustup target add armv6-unknown-linux-gnueabihf armv7-unknown-linux-gnueabihf aarch64-unknown-linux-gnu
+          rustup target add arm-unknown-linux-gnueabihf armv7-unknown-linux-gnueabihf aarch64-unknown-linux-gnu
 
       - uses: Swatinem/rust-cache@v2
 
@@ -66,4 +66,4 @@ jobs:
         run: cargo install cargo-zigbuild --locked
 
       - name: Cross-build armv6 smoke
-        run: cargo zigbuild --locked --target armv6-unknown-linux-gnueabihf
+        run: cargo zigbuild --locked --target arm-unknown-linux-gnueabihf

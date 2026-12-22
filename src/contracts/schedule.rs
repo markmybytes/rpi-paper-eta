@@ -97,6 +97,10 @@ pub struct Schedule {
     pub id: i64,
     /// Plain 5-field cron string; parsed and validated at every boundary.
     pub cron: String,
+    /// Human-readable display name for the schedule list / cron picker;
+    /// `None` falls back to the cron string (M0 design review finding 3 —
+    /// schema has no migrations, so it lands now).
+    pub name: Option<String>,
     pub group_id: Option<i64>,
     pub eta_format: EtaFormat,
     pub layout: Layout,
@@ -113,6 +117,9 @@ pub struct Schedule {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RefreshLog {
     pub id: i64,
+    /// Which schedule produced this tick — `None` for manual refreshes
+    /// (M0 design review finding 7; spec §9 amended accordingly).
+    pub schedule_id: Option<i64>,
     pub eta_format: EtaFormat,
     pub layout: String,
     pub is_partial: bool,
@@ -141,6 +148,7 @@ mod tests {
         let s = Schedule {
             id: 7,
             cron: "*/2 * * * *".into(),
+            name: Some("Morning commute".into()),
             group_id: Some(3),
             eta_format: EtaFormat::Mixed,
             layout: Layout::Canonical {
@@ -174,5 +182,17 @@ mod tests {
         };
         let json = serde_json::to_string(&b).unwrap();
         assert_eq!(b, serde_json::from_str(&json).unwrap());
+
+        let r = RefreshLog {
+            id: 1,
+            schedule_id: Some(7),
+            eta_format: EtaFormat::Mixed,
+            layout: "wide.mixed".into(),
+            is_partial: true,
+            error_message: None,
+            created_at: None,
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        assert_eq!(r, serde_json::from_str(&json).unwrap());
     }
 }
