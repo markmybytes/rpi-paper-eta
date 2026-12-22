@@ -1,11 +1,14 @@
 /* tall.absolute — 80x128 (epd1in02): 3 rows, clock time only.
-   Status strip is present in markup but dropped by the engine on tiny panels. */
+   Two text lines per row (route+eta, destination); stop/extras hidden.
+   Budget without strip: padding 4 + gap 2 + title 14 + 3*32 = 116 <= 128.
+   With strip: + gaps 4 + rule 1 + strip 10 = 131 > 128 -> engine drops strip.
+   Route 32px holds 3 CJK at 10px (30px). */
 .root {
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding: 4px;
+  padding: 2px;
   gap: 2px;
   background-color: #fff;
   color: #000;
@@ -24,7 +27,7 @@
   display: flex;
   flex-direction: column;
   gap: 0px;
-  min-height: 28px;
+  min-height: 32px;
 }
 .top {
   display: flex;
@@ -34,34 +37,36 @@
   gap: 2px;
 }
 .route {
-  width: 28px;
+  width: 32px;
   height: 14px;
   line-height: 14px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   text-align: center;
   background-color: #000;
   color: #fff;
 }
 .dest {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
-  line-height: 12px;
+  line-height: 11px;
 }
 .stop {
-  font-size: 9px;
-  font-weight: 400;
-  line-height: 11px;
+  display: none;
 }
 .extras {
-  font-size: 9px;
-  font-weight: 400;
-  line-height: 11px;
+  display: none;
+}
+.eta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1px;
 }
 .eta-primary {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 18px;
+  line-height: 16px;
   text-align: right;
 }
 .eta-secondary {

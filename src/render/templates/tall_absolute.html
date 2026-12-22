@@ -4,13 +4,15 @@
     <div class="row flex flex-col">
       <div class="top flex flex-row items-center justify-between">
         <div class="route">{{route_label}}</div>
-        <div class="eta-primary">{{eta_primary}}</div>
+        <div class="eta flex flex-row items-center">
+          <div class="eta-primary">{{eta_primary}}</div>
+          <div class="eta-secondary">{{eta_secondary}}</div>
+        </div>
+        <div class="msg">{{msg}}</div>
       </div>
       <div class="dest">{{destination}}</div>
       <div class="stop">{{stop_label}}</div>
       <div class="extras">{{extras}}</div>
-      <div class="eta-secondary">{{eta_secondary}}</div>
-      <div class="msg">{{msg}}</div>
     </div>
   </div>
   <div class="rule"></div>

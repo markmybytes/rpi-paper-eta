@@ -1,19 +1,22 @@
 /* wide.mixed — 480x280 (epd3in7): 6 rows, minutes + clock.
-   Palette: black + red (has-red variant class, see has_red.css). */
+   Palette: black + red (has-red variant class, see has_red.css).
+   Budget: padding 12 + gaps 6 + title 18 + rule 1 + strip 12 = 49;
+   6 rows * 38 = 228; total 277 <= 280. Eta 22 + 14 = 36 <= 38.
+   Route 64px holds 3 CJK at 18px (54px). */
 .root {
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding: 8px;
-  gap: 4px;
+  padding: 6px;
+  gap: 2px;
   background-color: #fff;
   color: #000;
 }
 .title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 22px;
+  line-height: 18px;
 }
 .rows {
   display: flex;
@@ -26,7 +29,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px;
+  min-height: 38px;
 }
 .left {
   display: flex;
@@ -36,9 +39,9 @@
 }
 .route {
   width: 64px;
-  height: 28px;
-  line-height: 28px;
-  font-size: 22px;
+  height: 24px;
+  line-height: 24px;
+  font-size: 18px;
   font-weight: 700;
   text-align: center;
   background-color: #000;
@@ -50,19 +53,19 @@
   gap: 0px;
 }
 .dest {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 20px;
+  line-height: 16px;
 }
 .stop {
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 400;
-  line-height: 14px;
+  line-height: 11px;
 }
 .extras {
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 400;
-  line-height: 14px;
+  line-height: 11px;
 }
 .eta {
   display: flex;
@@ -72,15 +75,15 @@
   gap: 0px;
 }
 .eta-primary {
-  font-size: 30px;
+  font-size: 20px;
   font-weight: 700;
-  line-height: 32px;
+  line-height: 22px;
   text-align: right;
 }
 .eta-secondary {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 17px;
+  line-height: 14px;
   text-align: right;
 }
 .msg {
@@ -99,10 +102,10 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  min-height: 14px;
+  min-height: 12px;
   font-size: 11px;
   font-weight: 400;
-  line-height: 14px;
+  line-height: 12px;
 }
 .stale {
   font-weight: 700;

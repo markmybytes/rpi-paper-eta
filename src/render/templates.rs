@@ -20,13 +20,15 @@
 //! | tall (<0.7:1) | 80x128 (`epd1in02`) | 3 | `DropRow` | `[Black]` |
 //!
 //! Rationale: wide has the horizontal room for v1's `row_6_eta_*` density
-//! (6 rows); square gives up two rows so row height stays legible at
-//! 200x200; tall (80x128) cannot fit a fourth row or a status strip, so
-//! excess rows are dropped at model construction (`DropRow` is enforced in
-//! `RenderModel::new`) and the engine drops the `.strip` block. The strip
-//! is present in every canonical template's markup and CSS (`min-height`
-//! one text line); hiding it on tiny panels is the engine's runtime
-//! decision, never an overlay (spec §6).
+//! (6 rows; 38px row budget fits title + strip in 280px); square gives up
+//! two rows so row height stays legible at 200x200; tall (80x128) cannot
+//! fit a fourth row or a status strip, so excess rows are dropped at model
+//! construction (`DropRow` is enforced in `RenderModel::new`), rows are two
+//! text lines (route+ETA on one line, destination below; `.stop`/`.extras`
+//! are hidden on 80px width), and the engine drops the `.strip` block. The
+//! strip is present in every canonical template's markup and CSS
+//! (`min-height` one text line); hiding it on tiny panels is the engine's
+//! runtime decision, never an overlay (spec §6).
 //!
 //! # Channels / has-red
 //! The only dual-channel seed panel is `epd4in2b_V2` (400x300, black+red),
