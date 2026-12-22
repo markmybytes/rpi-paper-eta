@@ -1,0 +1,18 @@
+[Unit]
+Description=paper-eta — Hong Kong transit e-paper ETA display daemon
+Documentation=https://github.com/markmybytes/rpi-paper-eta
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/paper-eta/paper-eta service --config /etc/paper-eta/config.toml
+Environment=PAPER_ETA_CONFIG=/etc/paper-eta/config.toml
+Restart=on-failure
+RestartSec=10
+# WatchdogSec omitted: the daemon does not sd_notify yet (src/daemon.rs is an
+# M4 stub). Add WatchdogSec=300 once sd_notify + the /healthz HTTP route land.
+# shortcut: no systemd watchdog until daemon sd_notify lands, before v2.0.0 release
+
+[Install]
+WantedBy=multi-user.target

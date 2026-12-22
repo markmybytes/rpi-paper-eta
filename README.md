@@ -1,145 +1,104 @@
-<a id="readme-top"></a>
+# rpi-paper-eta v2
 
+A Raspberry Pi + e-paper display showing real-time Hong Kong transit ETAs
+from [DATA.GOV.HK](https://data.gov.hk/en/), with a bilingual (en /
+zh_Hant_HK) web management interface. v2 is a single Rust binary: scheduler
++ providers + renderer + panel owner + embedded web UI in one process, built
+to run well on a Raspberry Pi Zero W (armv6) and up.
 
-<!-- PROJECT SHIELDS -->
-<div align="center">
-  
-  [![Contributors][contributors-shield]][contributors-url]
-  [![Forks][forks-shield]][forks-url]
-  [![Stargazers][stars-shield]][stars-url]
-  [![Issues][issues-shield]][issues-url]
-  [![MIT License][license-shield]][license-url]
-  
-</div>
+## What it is
 
+Bookmark routes (KMB/LWB, CTB, NLB, GMB, MTR heavy rail, MTR LRT, MTR bus,
+MarDep), group them, schedule refreshes with real 5-field cron, and the
+panel renders the ETA rows in black / red on the Waveshare e-paper panel you
+configured. Everything is managed from the web UI on your LAN — no config
+file editing for daily use. Data is realtime-only from data.gov.hk; ferry
+providers are out of scope for v2.
 
-<!-- PROJECT LOGO -->
-<br />
-<div align="center">
-  <a href="https://github.com/markmybytes/rpi-paper-eta">
-    <img src="https://github.com/user-attachments/assets/89d2baf0-205e-4ee8-8d28-2b2743ec5fb1" alt="Logo" width="80" height="80">
-  </a>
+New to v2 from the Python v1 app? Read [docs/UPGRADE.md](docs/UPGRADE.md):
+it is a **clean cut** — no v1 data import.
 
-  <h3 align="center">rpi-paper-eta</h3>
+## Architecture (in prose)
 
-  <p align="center">
-    Display ETAs with Raspberry Pi and E-paper with a comprehensive web management interface.
-    <br />
-    <br />
-    <a href="https://github.com/markmybytes/rpi-paper-eta/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
-    ·
-    <a href="https://github.com/markmybytes/rpi-paper-eta/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
-  </p>
-</div>
+One process, one tokio runtime, four long-lived tasks plus one actor:
 
+- **Display runtime (panel owner)** — the actor and the sole code path
+  touching the panel. Talks SPI/GPIO through a `PanelBackend` trait
+  (`SpiBackend` for real hardware, an emulator backend for dev/CI). It owns
+  a mailbox with `Render(frame)`, `Sleep`, `Clear`, and `Probe` commands,
+  and owns panel state (last image hash, last result, current error). Web
+  UI and scheduler send it commands; there are no shared locks.
+- **Scheduler** — parses real 5-field cron expressions, holds per-schedule
+  state (partial-refresh cycle counter, full-refresh on schedule switch),
+  and on each tick drives fetch → render → mailbox command. It stays idle
+  until the wall clock is sane (Zero W has no RTC).
+- **Providers** — fetch realtime ETAs from data.gov.hk (bounded retry +
+  backoff, per-provider health state machine, validated-swap reference
+  caches), process them into a shared `Eta` row model.
+- **Web** — axum + SSR minijinja templates + small vanilla JS islands,
+  bilingual (en / zh_Hant_HK), no Node runtime on device, core flows work
+  without JavaScript.
+- **Renderer** — CSS-driven layout (lightningcss → taffy) with swash
+  shaping/rasterization into 1-bit planes; 9 canonical templates (3 aspect
+  classes × 3 ETA formats) + a full-screen error template, embedded fonts.
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+Config is one `config.toml` (no `.env`, no `config.json`); data lives in
+SQLite.
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/c81dfa25-83ce-4125-80d4-e1efae8db166" width="70%">
-<p align="right">
+## Quickstart
 
-This is a ETA display hardware gadget that provide ETA information for various transport within Hong Kong using a Raspberry Pi and a E-paper display.
+Flash Raspberry Pi OS Lite, enable SPI, and run the installer:
 
-Unlike most of the similar project, minimal setup is required without any of the configuration file modification, command entering or steep learning curve.
-Most of the configuration can be done via a web management interface.
+```sh
+curl -fsSL https://raw.githubusercontent.com/markmybytes/rpi-paper-eta/main/scripts/install.sh -o install.sh
+sudo bash install.sh
+```
 
-The data source of ETAs are [DATA.GOV.HK](https://data.gov.hk/en/).
+Full steps: [docs/user/install.md](docs/user/install.md).
+Configuration reference: [docs/user/configure.md](docs/user/configure.md).
+Troubleshooting: [docs/user/troubleshooting.md](docs/user/troubleshooting.md).
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+## Development
 
-### Built With
+Requires a host Rust toolchain (CI cross-builds the ARM targets; dev
+machines need only their host toolchain).
 
-[<img src="https://img.shields.io/badge/Alpine.js-77c1d2?style=for-the-badge&logo=Alpine.js&logoColor=white">](https://alpinejs.dev/)
-[<img src="https://img.shields.io/badge/bootstrap-7532fa?style=for-the-badge&logo=bootstrap&logoColor=white">](https://getbootstrap.com/)
-[<img src="https://img.shields.io/badge/flask-1b6d74?style=for-the-badge&logo=flask&logoColor=white">](https://flask.palletsprojects.com/)
-[<img src="https://img.shields.io/badge/htmx-3d72d7?style=for-the-badge&logo=htmx&logoColor=white">](https://htmx.org/)
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+```
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+CLI harnesses:
 
+```sh
+cargo run -- doctor
+cargo run -- eta kmb 1 0 --fixture tests/fixtures/providers/kmb/route_eta_1_1.json
+cargo run -- render --fixture tests/fixtures/render/wide_mixed.json --template wide.mixed --out out/
+cargo run -- dev --schedule tests/fixtures/sched/basic.toml --fixtures tests/fixtures/providers
+```
 
-<!-- GETTING STARTED -->
-## Getting Started
+- `doctor` — toolchain / clock / TLS fetch / RSS sanity check.
+- `eta` — provider debugger (live fetch or `--fixture` replay).
+- `render` — offline render viewer: fixture → 1-bit PNG previews per channel.
+- `dev` — one tick per schedule into the emulator frames directory.
 
-This is an example of how you may give instructions on setting up your project locally.
-To get a local copy up and running follow these simple example steps.
+Project docs: [docs/REWRITE_SPEC.md](docs/REWRITE_SPEC.md) (contract of what
+gets built) and [docs/REWRITE_PLAN.md](docs/REWRITE_PLAN.md) (milestones,
+gates, dogfood protocol). Provider health:
+[docs/provider-health.md](docs/provider-health.md). Benchmarks:
+[docs/benchmarks.md](docs/benchmarks.md).
 
-### Prerequisites
+## Release gate — hardware honesty
 
-* Python >= 3.10
+A v2.0.0 tag is only cut after the **dogfood protocol** (plan §8) passes
+9/9 on real hardware — a fresh SD card install in ≤ 5 minutes, clock-gate
+check, RSS ≤ 30 MB idle, end-to-end soak, partial-refresh series, failure
+UX, crash recovery, clean shutdown, and a no-JS web UI pass — on the exact
+released artifact. Hardware-blocked items are tracked in
+[docs/HARDWARE_HANDOVER.md](docs/HARDWARE_HANDOVER.md). If a step there is
+still pending, the release has not been verified on device yet.
 
-Dependening on the E-paper display you are using, the required dependency will be different.
-Please refer to the instruction from your display manufacturer.
+## License
 
-* [Waveshare](https://www.waveshare.com/wiki/Main_Page#e-Paper)
-
-### Installation
-
-#### Setup
-
-1. Clone the repo
-   ```sh
-   git clone https://github.com/markmybytes/rpi-paper-eta.git
-   ```
-2. Install Pip packages
-   ```sh
-   pip install -r requirments.txt
-   ```
-
-#### Deploy
-
-* Development
-   ```sh
-   flask run
-   ```
-* Production
-   ```sh
-   gunicorn
-   ```
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-<!-- USAGE EXAMPLES -->
-## Usage
-
-### Web Management Interface
-
-  - Route Bookmarking
-  <img src="https://github.com/user-attachments/assets/b0eb4290-b4cf-4c37-ace9-95a3b1e1e64f" width="65%">
-
-  - Display Refresh Scheduling
-  <img src="https://github.com/user-attachments/assets/71b0e205-7ae2-418d-b0cb-74b00bb882e5" width="65%">
-
-### Customisation
-
-Some of the default behaviour or storage path can be altered with a .env file (recommanded) or OS environment variable.
-The setting is intended not to be able to configure via the web interface.
-
-The details is as follow:
-
-| **Variable**            	| **Description**                                                                                	|
-|-------------------------	|------------------------------------------------------------------------------------------------	|
-| BABEL_DEFAULT_LOCALE    	| A local code for the default displaying language of the CMS.                                   	|
-| BABEL_DEFAULT_TIMEZO    	| A local code for the default time zone of the CMS (only used for   translation-related needs). 	|
-| DIR_STORAGE             	| The directory name for the CMS to store the data (cache, logs, temporary   files) into.        	|
-| DIR_SCREEN_DUMP         	| The directory name for the CMS to store the screen dump images.                                	|
-| DIR_LOG                  	| The directory name for the CMS to store logs.                                                 	|
-| SECRET_KEY              	| The key for the CMS to sing for security related needs such as session   cookie                	|
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-[contributors-shield]: https://img.shields.io/github/contributors/markmybytes/rpi-paper-eta.svg?style=for-the-badge
-[contributors-url]: https://github.com/markmybytes/rpi-paper-eta/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/markmybytes/rpi-paper-eta.svg?style=for-the-badge
-[forks-url]: https://github.com/markmybytes/rpi-paper-eta/network/members
-[stars-shield]: https://img.shields.io/github/stars/markmybytes/rpi-paper-eta.svg?style=for-the-badge
-[stars-url]: https://github.com/markmybytes/rpi-paper-eta/stargazers
-[issues-shield]: https://img.shields.io/github/issues/markmybytes/rpi-paper-eta.svg?style=for-the-badge
-[issues-url]: https://github.com/markmybytes/rpi-paper-eta/issues
-[license-shield]: https://img.shields.io/github/license/markmybytes/rpi-paper-eta.svg?style=for-the-badge
-[license-url]: https://github.com/markmybytes/rpi-paper-eta/blob/master/LICENSE.txt
+See `LICENSE.txt` in the repository root.

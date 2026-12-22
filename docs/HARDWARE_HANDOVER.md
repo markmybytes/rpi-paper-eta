@@ -29,9 +29,11 @@ seed five), photographed, filed under `docs/hardware/`.
 
 ## 4. Dogfood protocol (plan §8, T5.3) — the release rehearsal
 
-All nine steps on the exact release artifact; results to `docs/hardware/`.
-Any red = fix, restart from the failed step. 9/9 green is the definition of
-"ready to tag v2.0.0".
+The nine-step checklist is in `docs/REWRITE_PLAN.md` §8. All nine steps on
+the exact release artifact; results to `docs/hardware/`. Any red = fix,
+restart from the failed step. 9/9 green is the definition of "ready to tag
+v2.0.0". User-facing versions of the install/clock/crash/shutdown steps live
+in `docs/user/install.md` and `docs/user/troubleshooting.md`.
 
 ## 5. Release
 
