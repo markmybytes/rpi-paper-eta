@@ -85,7 +85,8 @@ use crate::contracts::model::{Locale, RenderModel, TruncationPolicy};
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
-    clippy::needless_pass_by_value
+    clippy::needless_pass_by_value,
+    clippy::too_many_lines
 )]
 pub fn render(
     model: &RenderModel,
@@ -103,40 +104,62 @@ pub fn render(
     }
 
     let rules = parse_css(template.css)?;
-    let doc = bind_template(template.html, model, template.max_rows)?;
+    let doc = bind_template(template.html, template.id, model, template.max_rows)?;
     let mut styles = compute_styles(&doc, &rules);
     styles[doc.root] = root_style(styles[doc.root], logical_w, logical_h);
 
     let mut warnings: Vec<RenderWarning> = Vec::new();
-    // Status strip fit: one text line (or the template's CSS min-height)
-    // must fit inside the logical panel height.
-    if let Some(strip_idx) = doc.nodes.iter().position(|n| n.strip) {
-        let st = styles[strip_idx];
-        let line_h = resolved_line_height(&st);
-        let min_h = st.min_height.map_or(0.0, |len| match len {
-            Len::Px(px) => px,
-            Len::Percent(p) => p * f32::from(logical_h),
-        });
-        if min_h.max(line_h) > f32::from(logical_h) {
-            styles[strip_idx].display = CssDisplay::None;
-            for (i, node) in doc.nodes.iter().enumerate() {
-                if has_class(&node.classes, "rule") {
-                    styles[i].display = CssDisplay::None;
-                }
-            }
-            warnings.push(RenderWarning::StripDropped);
-        }
-    }
-
     let mut engine = TextEngine::new();
-    let layout = compute_layout(
-        &doc,
-        &styles,
-        logical_w,
-        logical_h,
-        template.truncation,
-        &mut engine,
-    )?;
+    // Status strip fit: measure the main block (title + rows) with the strip
+    // and the rule above it hidden, then keep the strip only when the
+    // remaining space in the template's flex column fits the strip block.
+    let layout = if let Some(strip_idx) = doc.nodes.iter().position(|n| n.strip) {
+        let hidden: Vec<usize> = doc
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.strip || has_class(&n.classes, "rule"))
+            .map(|(i, _)| i)
+            .collect();
+        let saved: Vec<(usize, CssDisplay)> =
+            hidden.iter().map(|&i| (i, styles[i].display)).collect();
+        for &i in &hidden {
+            styles[i].display = CssDisplay::None;
+        }
+        let main_layout = compute_layout(
+            &doc,
+            &styles,
+            logical_w,
+            logical_h,
+            template.truncation,
+            &mut engine,
+        )?;
+        if strip_fits(&doc, &styles, &main_layout, strip_idx, logical_h) {
+            for (i, display) in saved {
+                styles[i].display = display;
+            }
+            compute_layout(
+                &doc,
+                &styles,
+                logical_w,
+                logical_h,
+                template.truncation,
+                &mut engine,
+            )?
+        } else {
+            warnings.push(RenderWarning::StripDropped);
+            main_layout
+        }
+    } else {
+        compute_layout(
+            &doc,
+            &styles,
+            logical_w,
+            logical_h,
+            template.truncation,
+            &mut engine,
+        )?
+    };
 
     let mut canvas = Canvas::new(logical_w, logical_h, &emitted);
     let panel_clip = (0, 0, canvas.w, canvas.h);
@@ -894,8 +917,20 @@ struct Resolved {
     error_detail: String,
 }
 
-fn resolve_model(model: &RenderModel) -> Resolved {
+fn template_format(id: &str) -> Option<EtaFormat> {
+    match id.rsplit_once('.')?.1 {
+        "absolute" => Some(EtaFormat::Absolute),
+        "relative" => Some(EtaFormat::Relative),
+        "mixed" => Some(EtaFormat::Mixed),
+        _ => None,
+    }
+}
+
+fn resolve_model(model: &RenderModel, template_id: &str, declares_secondary: bool) -> Resolved {
     let locale = model.locale;
+    // The template's declared format drives slot binding; a Mixed model
+    // rendered through an absolute template must not leak secondary content.
+    let format = template_format(template_id).unwrap_or(model.format);
     let pick_label = |en: &'static str, zh: &'static str| match locale {
         Locale::En => en.to_string(),
         Locale::ZhHantHk => zh.to_string(),
@@ -922,10 +957,15 @@ fn resolve_model(model: &RenderModel) -> Resolved {
                     .map_or_else(|| "--".to_string(), |m| m.to_string())
             };
             let clock = row.clock.clone().unwrap_or_else(|| "--".to_string());
-            let (eta_primary, eta_secondary) = match model.format {
+            let (eta_primary, eta_secondary) = match format {
                 EtaFormat::Absolute => (clock, String::new()),
                 EtaFormat::Relative => (minutes, unit.to_string()),
                 EtaFormat::Mixed => (minutes, row.clock.clone().unwrap_or_default()),
+            };
+            let eta_secondary = if declares_secondary {
+                eta_secondary
+            } else {
+                String::new()
             };
             ResolvedRow {
                 route: row.route_label.clone(),
@@ -1005,9 +1045,6 @@ impl Scope<'_> {
             _ => None,
         }
     }
-    fn is_strip(self) -> bool {
-        matches!(self, Scope::Strip(_))
-    }
 }
 
 fn has_class(classes: &[String], name: &str) -> bool {
@@ -1018,9 +1055,15 @@ fn is_strip_classes(classes: &[String]) -> bool {
     has_class(classes, "strip") || has_class(classes, "status")
 }
 
-fn bind_template(html: &str, model: &RenderModel, max_rows: u8) -> Result<Doc, RenderError> {
+fn bind_template(
+    html: &str,
+    template_id: &str,
+    model: &RenderModel,
+    max_rows: u8,
+) -> Result<Doc, RenderError> {
     let raw = parse_html(html)?;
-    let resolved = resolve_model(model);
+    let declares_secondary = html.contains("{{eta_secondary}}");
+    let resolved = resolve_model(model, template_id, declares_secondary);
     let mut nodes = vec![Node {
         classes: Vec::new(),
         text: None,
@@ -1079,7 +1122,7 @@ fn bind_one(
                 text: Some(bound),
                 children: Vec::new(),
                 row: scope.row_index(),
-                strip: scope.is_strip(),
+                strip: false,
             });
             Ok(Some(id))
         }
@@ -1140,7 +1183,7 @@ fn bind_one(
                 text: None,
                 children: child_ids,
                 row: scope.row_index(),
-                strip: strip_here || scope.is_strip(),
+                strip: strip_here,
             });
             Ok(Some(id))
         }
@@ -1173,8 +1216,11 @@ fn optional_element_kept(
         if has_class(classes, "eta") {
             return Some(row.msg.is_empty());
         }
+        if has_class(classes, "eta-primary") && !row.msg.is_empty() {
+            return Some(false);
+        }
         if has_class(classes, "eta-secondary") {
-            return Some(!row.eta_secondary.is_empty());
+            return Some(row.msg.is_empty() && !row.eta_secondary.is_empty());
         }
         if has_class(classes, "msg") {
             return Some(!row.msg.is_empty());
@@ -1421,14 +1467,24 @@ struct Line {
     width: f32,
 }
 
+/// How taffy is probing a text leaf: max-content, min-content or a
+/// definite available width.
+#[derive(Clone, Copy)]
+enum MeasureMode {
+    MaxContent,
+    MinContent,
+    Definite(f32),
+}
+
 #[derive(PartialEq, Eq, Hash)]
 struct TextKey {
     text: String,
     bold: bool,
     size: u32,
     line_height: u32,
-    max_w: Option<u32>,
-    ellipsis: bool,
+    mode_tag: u8,
+    mode_bits: u32,
+    single_line: bool,
 }
 
 struct TextEngine {
@@ -1446,6 +1502,12 @@ impl TextEngine {
         }
     }
 
+    /// Measure a text block. `single_line` is the ellipsis/nowrap contract:
+    /// intrinsic height is one line, max-content probes get the natural run
+    /// width, min-content probes get the widest break segment (so flex rows
+    /// can shrink with min-width:0 semantics), and definite probes clamp the
+    /// natural width to the assigned width. Without `single_line`, text
+    /// wraps honestly at the probed width.
     #[allow(clippy::cast_precision_loss)]
     fn measure(
         &mut self,
@@ -1453,34 +1515,59 @@ impl TextEngine {
         bold: bool,
         size: f32,
         line_height: f32,
-        max_w: Option<f32>,
-        ellipsis: bool,
+        mode: MeasureMode,
+        single_line: bool,
     ) -> Result<(f32, f32), RenderError> {
+        let (mode_tag, mode_bits) = match mode {
+            MeasureMode::MaxContent => (0u8, 0u32),
+            MeasureMode::MinContent => (1u8, 0u32),
+            MeasureMode::Definite(w) => (2u8, w.to_bits()),
+        };
         let key = TextKey {
             text: text.to_string(),
             bold,
             size: size.to_bits(),
             line_height: line_height.to_bits(),
-            max_w: max_w.map(f32::to_bits),
-            ellipsis,
+            mode_tag,
+            mode_bits,
+            single_line,
         };
         if let Some(&cached) = self.memo.get(&key) {
             return Ok(cached);
         }
-        let display = if ellipsis {
-            match max_w {
-                Some(w) => self.ellipsize(text, bold, size, w)?,
-                None => text.to_string(),
-            }
+        let result = if single_line {
+            let natural = self.run_width(text, bold, size)?;
+            let width = match mode {
+                MeasureMode::MaxContent => natural,
+                MeasureMode::MinContent => self.min_content_width(text, bold, size)?,
+                MeasureMode::Definite(w) => natural.min(w.max(0.0)),
+            };
+            (width, line_height)
         } else {
-            text.to_string()
+            let max_w = match mode {
+                MeasureMode::MaxContent => None,
+                MeasureMode::MinContent => Some(0.0),
+                MeasureMode::Definite(w) => Some(w.max(0.0)),
+            };
+            let lines = self.wrap(text, bold, size, max_w)?;
+            let width = lines.iter().map(|l| l.width).fold(0.0f32, f32::max);
+            let height = lines.len() as f32 * line_height;
+            (width, height)
         };
-        let lines = self.wrap(&display, bold, size, max_w)?;
-        let width = lines.iter().map(|l| l.width).fold(0.0f32, f32::max);
-        let height = lines.len() as f32 * line_height;
-        let result = (width, height);
         self.memo.insert(key, result);
         Ok(result)
+    }
+
+    fn min_content_width(&mut self, text: &str, bold: bool, size: f32) -> Result<f32, RenderError> {
+        let mut max_w = 0.0f32;
+        for seg in break_segments(text) {
+            let trimmed = seg.trim_matches(' ');
+            if trimmed.is_empty() {
+                continue;
+            }
+            max_w = max_w.max(self.run_width(trimmed, bold, size)?);
+        }
+        Ok(max_w)
     }
 
     fn shape_run(
@@ -1521,21 +1608,10 @@ impl TextEngine {
         }
         // Split at UAX14 break opportunities; each segment is shaped on its
         // own (consistent between measure and raster, no cross-break kerning).
-        let mut segments: Vec<&str> = Vec::new();
-        let mut prev = 0usize;
-        for (idx, _) in unicode_linebreak::linebreaks(text) {
-            if idx > prev && idx <= text.len() {
-                segments.push(&text[prev..idx]);
-                prev = idx;
-            }
-        }
-        if prev < text.len() {
-            segments.push(&text[prev..]);
-        }
         let mut raw_lines: Vec<String> = Vec::new();
         let mut current = String::new();
         let mut current_w = 0.0f32;
-        for seg in segments {
+        for seg in break_segments(text) {
             let mut candidate = seg;
             if current.is_empty() {
                 candidate = candidate.trim_start_matches(' ');
@@ -1602,6 +1678,21 @@ impl TextEngine {
     }
 }
 
+fn break_segments(text: &str) -> Vec<&str> {
+    let mut segments: Vec<&str> = Vec::new();
+    let mut prev = 0usize;
+    for (idx, _) in unicode_linebreak::linebreaks(text) {
+        if idx > prev && idx <= text.len() {
+            segments.push(&text[prev..idx]);
+            prev = idx;
+        }
+    }
+    if prev < text.len() {
+        segments.push(&text[prev..]);
+    }
+    segments
+}
+
 fn font_ref(bold: bool) -> Result<swash::FontRef<'static>, RenderError> {
     let bytes = if bold {
         crate::fonts::bold()
@@ -1629,6 +1720,113 @@ fn ellipsis_suffix(bold: bool) -> Result<&'static str, RenderError> {
 struct LayoutResult {
     tree: taffy::TaffyTree<usize>,
     taffy_ids: Vec<Option<taffy::NodeId>>,
+}
+
+fn collect_abs_boxes(
+    doc: &Doc,
+    tree: &taffy::TaffyTree<usize>,
+    taffy_ids: &[Option<taffy::NodeId>],
+    node_idx: usize,
+    origin_x: f32,
+    origin_y: f32,
+    out: &mut [Option<(f32, f32, f32, f32)>],
+) -> Result<(), RenderError> {
+    let Some(taffy_id) = taffy_ids[node_idx] else {
+        return Err(css_err("layout: missing taffy node"));
+    };
+    let layout = tree
+        .layout(taffy_id)
+        .map_err(|e| css_err(format!("layout read: {e}")))?;
+    let x = origin_x + layout.location.x;
+    let y = origin_y + layout.location.y;
+    let w = layout.size.width;
+    let h = layout.size.height;
+    out[node_idx] = Some((x, y, w, h));
+    for &child in &doc.nodes[node_idx].children {
+        collect_abs_boxes(doc, tree, taffy_ids, child, x, y, out)?;
+    }
+    Ok(())
+}
+
+fn resolve_len_px(len: Len, logical_h: u16) -> f32 {
+    match len {
+        Len::Px(px) => px,
+        Len::Percent(p) => p * f32::from(logical_h),
+    }
+}
+
+/// The strip is kept only when the main block above it plus the strip block
+/// (rule + gap + strip) fits inside the parent's content box.
+#[allow(clippy::cast_precision_loss)]
+fn strip_fits(
+    doc: &Doc,
+    styles: &[Style],
+    layout: &LayoutResult,
+    strip_idx: usize,
+    logical_h: u16,
+) -> bool {
+    let Some(parent_idx) = doc
+        .nodes
+        .iter()
+        .position(|n| n.children.contains(&strip_idx))
+    else {
+        return false;
+    };
+    let mut boxes = vec![None; doc.nodes.len()];
+    if collect_abs_boxes(
+        doc,
+        &layout.tree,
+        &layout.taffy_ids,
+        doc.root,
+        0.0,
+        0.0,
+        &mut boxes,
+    )
+    .is_err()
+    {
+        return false;
+    }
+    let Some((parent_x, parent_y, parent_w, parent_h)) = boxes[parent_idx] else {
+        return false;
+    };
+    let _ = (parent_x, parent_w);
+    let parent_style = styles[parent_idx];
+    let mut main_bottom = parent_y + parent_style.padding.top;
+    for (idx, rect) in boxes.iter().enumerate() {
+        if idx == doc.root || idx == parent_idx || styles[idx].display == CssDisplay::None {
+            continue;
+        }
+        if let Some((_, y, _, h)) = rect {
+            main_bottom = main_bottom.max(y + h);
+        }
+    }
+    let rule_idx = doc.nodes[parent_idx]
+        .children
+        .iter()
+        .copied()
+        .find(|&c| has_class(&doc.nodes[c].classes, "rule"));
+    let rule_h = rule_idx.map_or(0.0, |r| {
+        let st = styles[r];
+        let h = st.height.map_or(0.0, |len| resolve_len_px(len, logical_h));
+        let min_h = st
+            .min_height
+            .map_or(0.0, |len| resolve_len_px(len, logical_h));
+        h.max(min_h)
+    });
+    let strip_style = styles[strip_idx];
+    let strip_h = strip_style
+        .min_height
+        .map_or(0.0, |len| resolve_len_px(len, logical_h))
+        .max(resolved_line_height(&strip_style));
+    let gap = if parent_style.flex_direction == FlexDir::Column {
+        parent_style.row_gap
+    } else {
+        0.0
+    };
+    let gaps = if rule_idx.is_some() { 2.0 } else { 1.0 } * gap;
+    let required = strip_h + rule_h + gaps;
+    let content_bottom = parent_y + parent_h - parent_style.padding.bottom;
+    main_bottom + required <= content_bottom + 0.5
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -1677,12 +1875,19 @@ fn compute_layout(
                     let Some(text) = text.as_deref() else {
                         return taffy::Size::ZERO;
                     };
-                    let max_w = known.width.or_else(|| match avail.width {
-                        taffy::AvailableSpace::Definite(w) if w.is_finite() && w > 0.0 => Some(w),
-                        _ => None,
-                    });
-                    let ellipsis = policy == TruncationPolicy::Ellipsis && in_row;
-                    match engine.measure(text, bold, size, line_h, max_w, ellipsis) {
+                    let mode = if let Some(w) = known.width {
+                        MeasureMode::Definite(w)
+                    } else {
+                        match avail.width {
+                            taffy::AvailableSpace::Definite(w) if w.is_finite() && w >= 0.0 => {
+                                MeasureMode::Definite(w)
+                            }
+                            taffy::AvailableSpace::MinContent => MeasureMode::MinContent,
+                            _ => MeasureMode::MaxContent,
+                        }
+                    };
+                    let single_line = policy == TruncationPolicy::Ellipsis && in_row;
+                    match engine.measure(text, bold, size, line_h, mode, single_line) {
                         Ok((width, height)) => taffy::Size { width, height },
                         Err(err) => {
                             measure_err = Some(err);
@@ -2387,8 +2592,8 @@ mod tests {
     fn bilingual_picked_once_by_model_locale() {
         let en = rich_model(Locale::En);
         let zh = rich_model(Locale::ZhHantHk);
-        let doc_en = bind_template(T_HTML, &en, 6).unwrap();
-        let doc_zh = bind_template(T_HTML, &zh, 6).unwrap();
+        let doc_en = bind_template(T_HTML, "test.rows", &en, 6).unwrap();
+        let doc_zh = bind_template(T_HTML, "test.rows", &zh, 6).unwrap();
         let texts = |doc: &Doc| -> Vec<String> {
             doc.nodes.iter().filter_map(|n| n.text.clone()).collect()
         };
@@ -2419,7 +2624,7 @@ mod tests {
     #[test]
     fn state_hooks_added_to_row_elements() {
         let model = rich_model(Locale::En);
-        let doc = bind_template(T_HTML, &model, 6).unwrap();
+        let doc = bind_template(T_HTML, "test.rows", &model, 6).unwrap();
         let has = |class: &str, extra: &str| {
             doc.nodes
                 .iter()
@@ -2435,7 +2640,7 @@ mod tests {
     fn strip_omitted_when_status_none_and_dropped_when_too_small() {
         let mut model = rich_model(Locale::En);
         model.status = None;
-        let doc = bind_template(T_HTML, &model, 6).unwrap();
+        let doc = bind_template(T_HTML, "test.rows", &model, 6).unwrap();
         assert!(
             !doc.nodes
                 .iter()
@@ -2633,19 +2838,44 @@ mod tests {
     }
 
     #[test]
+    fn template_format_drives_eta_slots_not_model_format() {
+        let model = rich_model(Locale::En);
+        let abs = resolve_model(&model, "wide.absolute", true);
+        assert!(abs.rows.iter().all(|r| r.eta_secondary.is_empty()));
+        let mix = resolve_model(&model, "wide.mixed", true);
+        assert_eq!(mix.rows[0].eta_secondary, "14:05");
+        let no_slot = resolve_model(&model, "wide.mixed", false);
+        assert!(no_slot.rows.iter().all(|r| r.eta_secondary.is_empty()));
+    }
+
+    #[test]
     fn text_measure_is_memoized() {
         let mut engine = TextEngine::new();
         let a = engine
-            .measure("ABC", false, 12.0, 14.0, Some(100.0), false)
+            .measure(
+                "ABC",
+                false,
+                12.0,
+                14.0,
+                MeasureMode::Definite(100.0),
+                false,
+            )
             .unwrap();
         assert_eq!(engine.memo.len(), 1);
         let b = engine
-            .measure("ABC", false, 12.0, 14.0, Some(100.0), false)
+            .measure(
+                "ABC",
+                false,
+                12.0,
+                14.0,
+                MeasureMode::Definite(100.0),
+                false,
+            )
             .unwrap();
         assert_eq!(a, b);
         assert_eq!(engine.memo.len(), 1, "second measure hit the memo");
         let _ = engine
-            .measure("ABC", true, 12.0, 14.0, Some(100.0), false)
+            .measure("ABC", true, 12.0, 14.0, MeasureMode::Definite(100.0), false)
             .unwrap();
         assert_eq!(engine.memo.len(), 2, "bold is a distinct key");
     }
