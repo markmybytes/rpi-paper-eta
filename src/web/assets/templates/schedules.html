@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ t["schedules-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["schedules-title"] }}</h1>
+  <a class="act" href="/schedules/new">{{ t["new-schedule"] }}</a>
+</header>
+<p class="hint">{{ t["new-schedule-help"] }}</p>
+
+{% if schedules %}
+<table>
+  <thead>
+    <tr>
+      <th>{{ t["schedule-name"] }}</th><th>{{ t["cron-line"] }}</th><th>{{ t["bookmark-group"] }}</th>
+      <th>{{ t["eta-format"] }}</th><th>{{ t["layout"] }}</th><th>{{ t["is-partial"] }}</th>
+      <th>{{ t["next-run"] }}</th><th>{{ t["enabled"] }}</th><th class="num">{{ t["actions"] }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in schedules %}
+    <tr{% if not s.enabled %} class="is-off"{% endif %}>
+      <td class="strong">{% if s.name %}{{ s.name }}{% else %}<span class="mono">{{ s.cron }}</span>{% endif %}</td>
+      <td class="mono">{{ s.cron }}</td>
+      <td>{{ s.group_label }}</td>
+      <td>{{ s.format_label }}</td>
+      <td class="mono">{{ s.layout_label }}</td>
+      <td>{% if s.is_partial %}{{ s.partial_label }}{% else %}—{% endif %}</td>
+      <td class="mono">{{ s.next_run }}</td>
+      <td>{% if s.enabled %}{{ t["enabled"] }}{% else %}{{ t["disabled"] }}{% endif %}</td>
+      <td class="rowacts">
+        <a class="act small" href="/schedules/{{ s.id }}/edit">{{ t["edit"] }}</a>
+        <form method="post" action="/schedules/{{ s.id }}/refresh"><button type="submit" class="small">{{ t["refresh-now"] }}</button></form>
+        <form method="post" action="/schedules/{{ s.id }}/toggle"><button type="submit" class="ghost small">{{ t["enable-disable"] }}</button></form>
+        <form method="post" action="/schedules/{{ s.id }}/delete" data-confirm><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{{ t["schedules-empty"] }}</p>
+{% endif %}
+{% endblock %}

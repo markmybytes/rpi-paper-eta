@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ t["bookmarks-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["bookmarks-title"] }}</h1>
+  <a class="act" href="/bookmarks/new">{{ t["new-bookmark"] }}</a>
+</header>
+{% if total == 0 %}
+<p class="empty">{{ t["bookmark-empty"] }}</p>
+{% endif %}
+{% for group in groups %}
+<section class="block">
+  <div class="blockhead">
+    <h2>{% if group.name %}{{ group.name }}{% else %}{{ t["unassigned"] }}{% endif %}</h2>
+    <a class="act small" href="/bookmarks/new">{{ t["new-bookmark"] }}</a>
+  </div>
+  {% if group.bookmarks %}
+  <table>
+    <thead>
+      <tr>
+        <th>{{ t["transport"] }}</th><th>{{ t["route"] }}</th><th>{{ t["direction"] }}</th>
+        <th>{{ t["service-type"] }}</th><th>{{ t["stop"] }}</th><th>{{ t["eta-locale"] }}</th>
+        <th>{{ t["enabled"] }}</th><th class="num">{{ t["actions"] }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in group.bookmarks %}
+      <tr{% if not b.enabled %} class="is-off"{% endif %}>
+        <td>{{ b.transport_label }}</td>
+        <td class="mono strong">{{ b.route_no }}</td>
+        <td>{{ b.direction_label }}</td>
+        <td class="mono">{{ b.service_type }}</td>
+        <td class="mono">{{ b.stop_id }}</td>
+        <td>{{ b.locale }}</td>
+        <td>{% if b.enabled %}{{ t["enabled"] }}{% else %}{{ t["disabled"] }}{% endif %}</td>
+        <td class="rowacts">
+          <a class="act small" href="/bookmarks/{{ b.id }}/edit">{{ t["edit"] }}</a>
+          <form method="post" action="/bookmarks/{{ b.id }}/toggle"><button type="submit" class="ghost small">{{ t["enable-disable"] }}</button></form>
+          <form method="post" action="/bookmarks/{{ b.id }}/move?dir=up"{% if loop.first %} hidden{% endif %}><button type="submit" class="ghost small">↑</button></form>
+          <form method="post" action="/bookmarks/{{ b.id }}/move?dir=down"{% if loop.last %} hidden{% endif %}><button type="submit" class="ghost small">↓</button></form>
+          <form method="post" action="/bookmarks/{{ b.id }}/delete" data-confirm><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ t["no-record"] }}</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

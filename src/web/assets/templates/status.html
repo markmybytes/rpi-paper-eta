@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ t["status-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["status-title"] }}</h1>
+</header>
+
+<section class="block">
+  <h2>{{ t["clock"] }}</h2>
+  <p class="statline{% if not clock_sane %} warn{% endif %}">
+    {% if clock_sane %}{{ t["clock-sane"] }}{% else %}{{ t["clock-unsane"] }}{% endif %}
+  </p>
+</section>
+
+<section class="block">
+  <h2>{{ t["panel"] }}</h2>
+  <dl class="stats">
+    <dt>{{ t["panel-model"] }}</dt><dd class="mono">{% if panel_id %}{{ panel_id }}{% else %}{{ t["panel-none"] }}{% endif %}</dd>
+    <dt>{{ t["last-result"] }}</dt>
+    <dd class="mono">
+      {% if panel_ok %}{{ t["ok"] }}{% elif panel_error %}<span class="bad">{{ t["failed"] }}: {{ panel_error }}</span>{% else %}{{ t["panel-none"] }}{% endif %}
+    </dd>
+    <dt>{{ t["panel-writes-failed"] }}</dt><dd class="mono">{{ error_count }}</dd>
+    <dt>{{ t["dedupe-hits"] }}</dt><dd class="mono">{{ dedupe_hits }}</dd>
+  </dl>
+</section>
+
+<section class="block">
+  <h2>{{ t["manual-refresh"] }}</h2>
+  <form method="post" action="/refresh" class="pagerow-actions">
+    <button type="submit">{{ t["refresh-all"] }}</button>
+  </form>
+  {% if refresh_runs %}
+  <table>
+    <thead>
+      <tr><th>{{ t["schedule-name"] }}</th><th>{{ t["last-result"] }}</th></tr>
+    </thead>
+    <tbody>
+      {% for run in refresh_runs %}
+      <tr>
+        <td>{{ run.schedule_label }}</td>
+        <td class="mono{% if run.failed %} bad{% endif %}">
+          {% if run.running %}{{ t["refresh-running"] }}{% elif run.failed %}{{ t["refresh-failed"] }}: {{ run.message }}{% else %}{{ t["refresh-done"] }}{% if run.message %} — {{ run.message }}{% endif %}{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ t["refresh-idle"] }}</p>
+  {% endif %}
+</section>
+{% endblock %}
