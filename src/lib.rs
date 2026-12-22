@@ -8,4 +8,5 @@ pub mod config;
 pub mod contracts;
 pub mod fonts;
 pub mod health;
+pub mod provider;
 pub mod storage;
