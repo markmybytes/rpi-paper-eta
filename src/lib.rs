@@ -10,6 +10,7 @@ pub mod display;
 pub mod fonts;
 pub mod health;
 pub mod panel;
+pub mod pipeline;
 pub mod provider;
 pub mod render;
 pub mod scheduler;

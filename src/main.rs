@@ -50,6 +50,21 @@ enum Command {
         #[arg(long)]
         fixture: Option<std::path::PathBuf>,
     },
+    /// M3 dev harness: one tick per schedule from a TOML file into the emu dir (T3.4).
+    Dev {
+        /// Schedule/bookmark TOML file.
+        #[arg(long)]
+        schedule: std::path::PathBuf,
+        /// Panel id override (defaults to config `[panel] id`).
+        #[arg(long)]
+        panel: Option<String>,
+        /// Config file override (default config.toml; defaults used if absent).
+        #[arg(long)]
+        config: Option<std::path::PathBuf>,
+        /// Provider fixture corpus for offline replay.
+        #[arg(long)]
+        fixtures: Option<std::path::PathBuf>,
+    },
     /// Offline render viewer: `RenderModel` fixture -> 1-bit PNG previews per channel (T2.4).
     Render {
         /// `RenderModel` fixture JSON.
@@ -100,6 +115,22 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Command::Dev {
+            schedule,
+            panel,
+            config,
+            fixtures,
+        } => {
+            if let Err(e) = dev_cmd(
+                &schedule,
+                panel.as_deref(),
+                config.as_deref(),
+                fixtures.as_deref(),
+            ) {
+                eprintln!("dev: {e}");
+                std::process::exit(1);
+            }
+        }
         Command::Render {
             fixture,
             template,
@@ -112,6 +143,44 @@ fn main() {
             }
         }
     }
+}
+
+/// M3 dev harness: replay fixtures through the real pipeline into the emu
+/// directory, one tick per schedule (no cron wait).
+fn dev_cmd(
+    schedule: &Path,
+    panel: Option<&str>,
+    config_path: Option<&Path>,
+    fixtures: Option<&Path>,
+) -> Result<(), String> {
+    let path = paper_eta::config::resolve_config_path(config_path.and_then(Path::to_str));
+    let config = if path.exists() {
+        paper_eta::config::Config::load(&path).map_err(|e| e.to_string())?
+    } else {
+        // All sections carry serde defaults; empty TOML is the default config.
+        toml::from_str("").map_err(|e| format!("default config: {e}"))?
+    };
+    let fixtures = fixtures.map_or_else(
+        || std::path::PathBuf::from("tests/fixtures/providers"),
+        Path::to_path_buf,
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .map_err(|e| format!("tokio runtime: {e}"))?;
+    let reports = runtime
+        .block_on(paper_eta::pipeline::dev_run(
+            schedule, panel, &config, &fixtures,
+        ))
+        .map_err(|e| e.to_string())?;
+    for report in &reports {
+        println!(
+            "schedule {}: {}",
+            report.schedule_id,
+            paper_eta::pipeline::describe_outcome(&report.outcome)
+        );
+    }
+    println!("frames written under {}/emu", config.paths.storage_dir);
+    Ok(())
 }
 
 /// T0.1 spike: fetch <https://data.gov.hk> over rustls, sanity-check the wall
