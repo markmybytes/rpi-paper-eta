@@ -226,3 +226,17 @@ All nine green = release. Any red = fix, restart protocol from the failed step.
 - `StreamBackend` remote panel (ESP32 blitter) and ESP32-S3 headless fork (seams already exist: `PanelBackend` S§4, storage trait S§8).
 - Extended panel registry beyond the v1 parity five.
 - Optional web auth token; timetable display mode.
+
+---
+
+## 11. Execution deviations log (one-liners per change-control rule)
+
+- M0/T0.1: ureq+rustls/ring chosen over reqwest/hyper (RSS; spec pinned rustls+ring only). ureq's `rustls` feature forces aws-lc — pinned via rustls-no-provider + explicit ring install.
+- M0/T0.3: origin/main is an unrelated squashed v1 history; default branch moved to rewrite-baseline, milestone PRs target it.
+- M0/T0.2: schema amended pre-freeze per the T0.6 designer gate (RenderModel locale+title, Schedule.name, RefreshLog.schedule_id, EtaRow transport+stop_label, Health labels); rework note for epd1in54_V2 needs_previous_frame landed in-contract.
+- M0/T0.4: CTB stop names not harvested (no bulk stop-list endpoint; KMB corpus carried the tofu check).
+- M2/T2.2: Tailwind compile step replaced by hand-authored plain CSS under utility class names (same output class, one less build dependency).
+- M2: swash 0.2 rasterizes — ab_glyph/tiny-skia dropped from spec 6; armv6 target triple corrected to arm-unknown-linux-gnueabihf in spec 4 + CI.
+- M3/T3.3: `crontab` crate rejected (its 5th-field bug is the v1 bug) — `cron` 0.17 + 5-field adapter with regression pins.
+- M3/T3.4: `--features emu` replaced by a runtime backend choice (EmuBackend compiles everywhere); FrameHashStore sidecar for the persisted last-frame hash (storage trait lacks a kv slot — labeled shortcut); per-panel CSS override detected but canonical renders (Template is `&'static` — labeled shortcut); live MTR bus ETA is POST-only vs GET transport (reference names fall back to raw ids).
+- M5/T5.1: WatchdogSec=300 enabled after the daemon's sd_notify landed (unit + installer kept in sync).
