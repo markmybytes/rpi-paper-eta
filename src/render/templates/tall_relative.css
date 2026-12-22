@@ -1,7 +1,7 @@
 /* tall.relative — 80x128 (epd1in02): 3 rows, minutes-to-go.
    Two text lines per row (route+eta, destination); stop/extras hidden.
-   Budget without strip: padding 4 + gap 2 + title 14 + 3*32 = 116 <= 128.
-   With strip: + gaps 4 + rule 1 + strip 10 = 131 > 128 -> engine drops strip.
+   Budget with strip: padding 4 + gaps 6 + title 14 + 3*30 rows + rule 1
+   + strip 10 = 125 <= 128, so the strip fits and stays visible.
    Route 32px holds 3 CJK at 10px (30px). */
 .root {
   display: flex;
@@ -27,7 +27,7 @@
   display: flex;
   flex-direction: column;
   gap: 0px;
-  min-height: 32px;
+  min-height: 30px;
 }
 .top {
   display: flex;

@@ -21,22 +21,23 @@
 //!
 //! Rationale: wide has the horizontal room for v1's `row_6_eta_*` density
 //! (6 rows; 38px row budget fits title + strip in 280px); square gives up
-//! two rows so row height stays legible at 200x200; tall (80x128) cannot
-//! fit a fourth row or a status strip, so excess rows are dropped at model
-//! construction (`DropRow` is enforced in `RenderModel::new`), rows are two
-//! text lines (route+ETA on one line, destination below; `.stop`/`.extras`
-//! are hidden on 80px width), and the engine drops the `.strip` block. The
-//! strip is present in every canonical template's markup and CSS
-//! (`min-height` one text line); hiding it on tiny panels is the engine's
-//! runtime decision, never an overlay (spec §6).
+//! two rows so row height stays legible at 200x200; tall (80x128) drops
+//! excess rows at model construction (`DropRow` is enforced in
+//! `RenderModel::new`) and uses two text lines per 30px row (route+ETA on
+//! one line, destination below; `.stop`/`.extras` are hidden on 80px width)
+//! so title + 3 rows + rule + strip total 125px and the strip stays visible.
+//! The strip is present in every canonical template's markup and CSS
+//! (`min-height` one text line); hiding it on panels too small to fit it is
+//! the engine's runtime decision, never an overlay (spec §6).
 //!
 //! # Channels / has-red
 //! The only dual-channel seed panel is `epd4in2b_V2` (400x300, black+red),
 //! a square panel. Per spec §6 the `has-red` variant class is expressed as
 //! the template's channel palette: `wide.mixed` and `square.mixed` emit
 //! `[Black, Red]` — red carries arriving emphasis (`eta-arriving`) and the
-//! rail operator accent (`route-mtr`, `route-lrt`). All other canonical
-//! templates and the error template emit `[Black]` only.
+//! rail operator accent (`route-mtr`, `route-lrt`); arriving rows keep the
+//! black route badge so badges encode operator identity only. All other
+//! canonical templates and the error template emit `[Black]` only.
 //!
 //! Note: `wide.mixed` therefore requires a red-capable panel at the startup
 //! channel gate; `epd3in7` (480x280) is black-only and will be refused for
@@ -420,6 +421,17 @@ mod tests {
             }
         }
         assert!(declarations > 0);
+    }
+
+    #[test]
+    fn wide_overflow_fixture_has_50_cjk_destination() {
+        let json = include_str!("../../tests/fixtures/render/wide_overflow.json");
+        let model: RenderModel =
+            serde_json::from_str(json).expect("wide_overflow.json is a valid RenderModel");
+        assert_eq!(model.format, EtaFormat::Mixed);
+        assert_eq!(model.truncation, TruncationPolicy::Ellipsis);
+        assert_eq!(model.rows.len(), 1);
+        assert_eq!(model.rows[0].destination.zh_hant.chars().count(), 50);
     }
 
     #[test]

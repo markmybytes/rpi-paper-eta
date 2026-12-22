@@ -8,10 +8,8 @@
   ],
   "model": "builtin:tall.absolute",
   "model_fnv1a_64": "a827751cc691c0e9",
-  "content_hash": "6fe198cde52e923b",
-  "warnings": [
-    "StripDropped"
-  ],
+  "content_hash": "0993d5d8e9a140d0",
+  "warnings": [],
   "plane_files": [
     "tall.absolute_80x128_black_black.bin"
   ]

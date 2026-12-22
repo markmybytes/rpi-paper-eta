@@ -1,0 +1,29 @@
+{
+  "locale": "ZhHantHk",
+  "title": "長站名溢出",
+  "format": "Mixed",
+  "rows": [
+    {
+      "route_label": "1A",
+      "destination": {
+        "en": "Tiu Keng Leng Station Tseung Kwan O Line Interchange Exit A Tiu Keng Leng Station",
+        "zh_hant": "調景嶺站將軍澳綫轉乘通道出口調景嶺站將軍澳綫轉乘通道出口調景嶺站將軍澳綫轉乘通道出口調景嶺站將軍澳綫"
+      },
+      "transport": "Kmb",
+      "stop_label": null,
+      "minutes": 4,
+      "clock": "14:06",
+      "extras": null,
+      "is_scheduled": false,
+      "is_arriving": false,
+      "error": null
+    }
+  ],
+  "status": {
+    "stale": true,
+    "data_age_secs": 180,
+    "health": "Degraded"
+  },
+  "max_rows": 6,
+  "truncation": "Ellipsis"
+}

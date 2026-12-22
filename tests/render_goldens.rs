@@ -398,29 +398,58 @@ fn canonical_renders_have_no_layout_overflow_or_row_truncation() {
 }
 
 #[test]
-fn strip_dropped_fires_only_on_tall_80x128() {
+fn canonical_renders_keep_strip_and_small_tall_drops_it() {
     let mut violations = Vec::new();
     for cell in &matrix_cells() {
         if cell.template.id == "error" {
             continue;
         }
         let output = render_cell(cell);
-        let dropped = output
+        if output
             .warnings
             .iter()
-            .any(|w| matches!(w, RenderWarning::StripDropped));
-        let tall = (cell.width, cell.height) == (80, 128);
-        if tall && !dropped {
-            violations.push(format!("{}: expected StripDropped", cell.key));
-        }
-        if !tall && dropped {
+            .any(|w| matches!(w, RenderWarning::StripDropped))
+        {
             violations.push(format!("{}: unexpected StripDropped", cell.key));
         }
     }
     assert!(
         violations.is_empty(),
-        "strip-drop pin violated:\n{}",
+        "canonical renders must keep the strip:\n{}",
         violations.join("\n")
+    );
+
+    // Smaller tall panel: title + 3 rows fit, the strip does not, so the
+    // engine drops it (genuine StripDropped path).
+    let template = templates::canonical()
+        .into_iter()
+        .find(|t| t.id == "tall.mixed")
+        .unwrap();
+    let cell = Cell {
+        template,
+        model: tall_model(EtaFormat::Mixed),
+        model_id: "builtin:tall.mixed".to_string(),
+        width: 80,
+        height: 112,
+        panel_channels: vec![Channel::Black],
+        key: "tall.mixed_80x112_black".to_string(),
+    };
+    let output = render_cell(&cell);
+    assert!(
+        output
+            .warnings
+            .iter()
+            .any(|w| matches!(w, RenderWarning::StripDropped)),
+        "80x112 tall panel must drop the strip, got {:?}",
+        output.warnings
+    );
+    assert!(
+        !output
+            .warnings
+            .iter()
+            .any(|w| matches!(w, RenderWarning::LayoutOverflow { .. })),
+        "main content fits 80x112 without the strip, got {:?}",
+        output.warnings
     );
 }
 

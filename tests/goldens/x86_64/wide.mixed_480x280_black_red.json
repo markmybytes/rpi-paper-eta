@@ -9,7 +9,7 @@
   ],
   "model": "tests/fixtures/render/wide_mixed.json",
   "model_fnv1a_64": "b5cdbe0b5da98efc",
-  "content_hash": "2660b29c4d8b88c2",
+  "content_hash": "8d5a2d9d2ca8260c",
   "warnings": [],
   "plane_files": [
     "wide.mixed_480x280_black_red_black.bin",
