@@ -1,0 +1,10 @@
+{
+  "provider": "kmb",
+  "name": "route_eta_1_1",
+  "method": "GET",
+  "upstream_url": "https://data.etabus.gov.hk/v1/transport/kmb/route-eta/1/1",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T14:02:38Z",
+  "note": "KMB route 1 service_type 1, route-eta feed (all stops, both directions)."
+}

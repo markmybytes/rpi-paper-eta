@@ -1,0 +1,13 @@
+{
+  "provider": "mtr_bus",
+  "name": "schedule_K12",
+  "method": "POST",
+  "upstream_url": "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule",
+  "request_body": {
+    "language": "en",
+    "routeName": "K12"
+  },
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T14:02:38Z",
+  "note": "MTR bus K12. Upstream is known-broken/test feed (footerRemarks says 'System testing in progress', repeated busId, all isScheduled=1); captured live as-is, not faked."
+}

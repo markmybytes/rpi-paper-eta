@@ -1,0 +1,35 @@
+{
+  "type": "ETA-Route-Stop",
+  "version": "1.0",
+  "generated_timestamp": "2026-12-22T22:02:39.308+08:00",
+  "data": {
+    "stop_id": 20014490,
+    "enabled": true,
+    "eta": [
+      {
+        "eta_seq": 1,
+        "diff": 0,
+        "timestamp": "2026-12-22T22:02:48.861+08:00",
+        "remarks_tc": null,
+        "remarks_sc": null,
+        "remarks_en": null
+      },
+      {
+        "eta_seq": 2,
+        "diff": 15,
+        "timestamp": "2026-12-22T22:17:46.321+08:00",
+        "remarks_tc": "未開出",
+        "remarks_sc": "未开出",
+        "remarks_en": "Scheduled"
+      },
+      {
+        "eta_seq": 3,
+        "diff": 27,
+        "timestamp": "2026-12-22T22:29:46.321+08:00",
+        "remarks_tc": "未開出",
+        "remarks_sc": "未开出",
+        "remarks_en": "Scheduled"
+      }
+    ]
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "appRefreshTimeInSecond": "60",
+  "busStop": [
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "108000",
+          "arrivalTimeText": "",
+          "busId": "380",
+          "busLocation": {
+            "latitude": 0,
+            "longitude": 0
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "145",
+          "departureTimeText": "2 minutes",
+          "isDelayed": "0",
+          "isScheduled": "1",
+          "lineRef": "K12_TPMS"
+        }
+      ],
+      "busIcon": null,
+      "busStopId": "K12-D010",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    },
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "328",
+          "arrivalTimeText": "5 minutes",
+          "busId": "380",
+          "busLocation": {
+            "latitude": 0,
+            "longitude": 0
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "419",
+          "departureTimeText": "6 minutes",
+          "isDelayed": "0",
+          "isScheduled": "1",
+          "lineRef": "K12_TPMS"
+        }
+      ],
+      "busIcon": null,
+      "busStopId": "K12-D020",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    },
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "616",
+          "arrivalTimeText": "10 minutes",
+          "busId": "380",
+          "busLocation": {
+            "latitude": 0,
+            "longitude": 0
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "626",
+          "departureTimeText": "10 minutes",
+          "isDelayed": "0",
+          "isScheduled": "1",
+          "lineRef": "K12_TPMS"
+        }
+      ],
+      "busIcon": null,
+      "busStopId": "K12-D030",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    },
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "627",
+          "arrivalTimeText": "10 minutes",
+          "busId": "380",
+          "busLocation": {
+            "latitude": 0,
+            "longitude": 0
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "0",
+          "departureTimeText": "Departing / Departed",
+          "isDelayed": "0",
+          "isScheduled": "1",
+          "lineRef": "K12_TPMS"
+        }
+      ],
+      "busIcon": null,
+      "busStopId": "K12-D040",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    },
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "106",
+          "arrivalTimeText": "1 minute",
+          "busId": "379",
+          "busLocation": {
+            "latitude": 22.4471505,
+            "longitude": 114.17205716666668
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "152",
+          "departureTimeText": "2 minutes",
+          "isDelayed": "0",
+          "isScheduled": "0",
+          "lineRef": "K12_EG"
+        }
+      ],
+      "busIcon": "2",
+      "busStopId": "K12-U020",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    },
+    {
+      "bus": [
+        {
+          "arrivalTimeInSecond": "283",
+          "arrivalTimeText": "4 minutes",
+          "busId": "379",
+          "busLocation": {
+            "latitude": 22.4471505,
+            "longitude": 114.17205716666668
+          },
+          "busRemark": null,
+          "departureTimeInSecond": "283",
+          "departureTimeText": "4 minutes",
+          "isDelayed": "0",
+          "isScheduled": "0",
+          "lineRef": "K12_EG"
+        }
+      ],
+      "busIcon": null,
+      "busStopId": "K12-U030",
+      "busStopRemark": null,
+      "busStopStatus": null,
+      "busStopStatusRemarkContent": null,
+      "busStopStatusRemarkTitle": null,
+      "busStopStatusTime": null,
+      "isSuspended": "0"
+    }
+  ],
+  "caseNumber": 0,
+  "caseNumberDetail": "",
+  "footerRemarks": "System testing in progress.  Estimated arrival time may vary from actual arrival time.  Please allow sufficient time for travel. Scheduled and arrival times are for reference only and are subject to change without prior notice.",
+  "routeColour": "",
+  "routeName": "K12",
+  "routeStatus": "0",
+  "routeStatusColour": "black",
+  "routeStatusRemarkContent": null,
+  "routeStatusRemarkFooterRemark": "",
+  "routeStatusRemarkTitle": null,
+  "routeStatusTime": "2026/12/22 22:02",
+  "status": "0"
+}

@@ -1,0 +1,89 @@
+{
+  "sys_time": "2026-12-22 22:02:37",
+  "curr_time": "2026-12-22 22:02:27",
+  "data": {
+    "TWL-TST": {
+      "curr_time": "2026-12-22 22:02:27",
+      "sys_time": "2026-12-22 22:02:37",
+      "UP": [
+        {
+          "seq": "1",
+          "dest": "TSW",
+          "plat": "1",
+          "time": "2026-12-22 22:04:27",
+          "ttnt": "2",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "2",
+          "dest": "TSW",
+          "plat": "1",
+          "time": "2026-12-22 22:07:27",
+          "ttnt": "5",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "3",
+          "dest": "TSW",
+          "plat": "1",
+          "time": "2026-12-22 22:11:27",
+          "ttnt": "9",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "4",
+          "dest": "TSW",
+          "plat": "1",
+          "time": "2026-12-22 22:15:27",
+          "ttnt": "13",
+          "valid": "Y",
+          "source": "-"
+        }
+      ],
+      "DOWN": [
+        {
+          "seq": "1",
+          "dest": "CEN",
+          "plat": "2",
+          "time": "2026-12-22 22:04:27",
+          "ttnt": "2",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "2",
+          "dest": "CEN",
+          "plat": "2",
+          "time": "2026-12-22 22:08:27",
+          "ttnt": "6",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "3",
+          "dest": "CEN",
+          "plat": "2",
+          "time": "2026-12-22 22:12:27",
+          "ttnt": "10",
+          "valid": "Y",
+          "source": "-"
+        },
+        {
+          "seq": "4",
+          "dest": "CEN",
+          "plat": "2",
+          "time": "2026-12-22 22:15:27",
+          "ttnt": "13",
+          "valid": "Y",
+          "source": "-"
+        }
+      ]
+    }
+  },
+  "isdelay": "N",
+  "status": 1,
+  "message": "successful"
+}

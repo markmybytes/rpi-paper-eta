@@ -1,0 +1,10 @@
+{
+  "provider": "mtr_lrt",
+  "name": "schedule_station_100",
+  "method": "GET",
+  "upstream_url": "https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=100",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T14:02:38Z",
+  "note": "MTR Light Rail station_id 100 (multiple platforms/routes)."
+}
