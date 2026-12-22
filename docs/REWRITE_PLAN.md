@@ -220,12 +220,15 @@ All nine green = release. Any red = fix, restart protocol from the failed step.
 
 ---
 
-## 10. Phase 2 backlog (not committed; reviewed at release)
+## 10. Phase 2 backlog (reviewed 2026-12-23 at code-complete — release checklist §9)
 
-- Ferry providers (endpoints verified; single-sailing-per-call; scheduled-row fallback design if reintroduced).
-- `StreamBackend` remote panel (ESP32 blitter) and ESP32-S3 headless fork (seams already exist: `PanelBackend` S§4, storage trait S§8).
-- Extended panel registry beyond the v1 parity five.
-- Optional web auth token; timetable display mode.
+Each item is explicitly KEPT or DROPPED, none silently forgotten:
+
+- Ferry providers (Sun Ferry, HKKF): **KEPT for phase 2.** Endpoints verified live in recon; blocking constraints unchanged (single-sailing-per-call, timetable fallback needed for pier-style display).
+- `StreamBackend` remote panel (ESP32 blitter) + ESP32-S3 headless fork: **KEPT as a possible phase 2.** Seams already exist and were honored all through M3/M4 (`PanelBackend` in src/panel/mod.rs, storage trait, web deps passed by value); no commitment until a user asks.
+- Extended panel registry beyond the parity five: **DROPPED until a user names a panel.** The descriptor/Hal split makes adding one cheap; carrying unbundled drivers was v1's mistake.
+- Optional web auth token: **DROPPED.** LAN assumption held through v1 and the v2 design (spec §3); revisit only if a deployment exposure is reported.
+- Timetable display mode: **DROPPED.** Needs a second renderer concept (spec §15); no user signal since baseline.
 
 ---
 
