@@ -1,0 +1,7 @@
+/* has-red variant class (epd4in2b_V2-class panels): red channel carries
+   arriving emphasis and the rail operator accent. Included after states.css
+   by wide.mixed and square.mixed only. */
+.eta-arriving { background-color: #fff; color: #f00; }
+.route-arriving { background-color: #f00; color: #fff; }
+.route-mtr { background-color: #f00; color: #fff; }
+.route-lrt { background-color: #f00; color: #fff; }

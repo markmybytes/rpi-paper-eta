@@ -1,0 +1,15 @@
+/* Shared utility classes (Tailwind-style names, plain CSS subset).
+   Only engine-supported properties: display, flex-direction, gap, padding,
+   margin, width, height, min-height, font-size, font-weight, color,
+   background-color, text-align, justify-content, align-items, line-height. */
+.flex { display: flex; }
+.flex-col { flex-direction: column; }
+.flex-row { flex-direction: row; }
+.items-center { align-items: center; }
+.items-end { align-items: flex-end; }
+.justify-between { justify-content: space-between; }
+.justify-center { justify-content: center; }
+.text-center { text-align: center; }
+.text-right { text-align: right; }
+.w-full { width: 100%; }
+.h-full { height: 100%; }

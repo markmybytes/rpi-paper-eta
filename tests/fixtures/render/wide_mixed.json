@@ -1,0 +1,121 @@
+{
+  "locale": "ZhHantHk",
+  "title": "返工路線",
+  "format": "Mixed",
+  "rows": [
+    {
+      "route_label": "1A",
+      "destination": {
+        "en": "Central (Macau Ferry)",
+        "zh_hant": "中環（港澳碼頭）"
+      },
+      "transport": "Kmb",
+      "stop_label": {
+        "en": "Sai Yeung Choi Street",
+        "zh_hant": "西洋菜南街"
+      },
+      "minutes": 3,
+      "clock": "14:05",
+      "extras": null,
+      "is_scheduled": false,
+      "is_arriving": false,
+      "error": null
+    },
+    {
+      "route_label": "1A",
+      "destination": {
+        "en": "Central (Macau Ferry)",
+        "zh_hant": "中環（港澳碼頭）"
+      },
+      "transport": "Kmb",
+      "stop_label": {
+        "en": "Mong Kok MTR",
+        "zh_hant": "旺角港鐵站"
+      },
+      "minutes": 0,
+      "clock": "14:02",
+      "extras": null,
+      "is_scheduled": false,
+      "is_arriving": true,
+      "error": null
+    },
+    {
+      "route_label": "荃灣綫",
+      "destination": {
+        "en": "Central",
+        "zh_hant": "中環"
+      },
+      "transport": "MtrHeavy",
+      "stop_label": {
+        "en": "Tsim Sha Tsui",
+        "zh_hant": "尖沙咀"
+      },
+      "minutes": 2,
+      "clock": "14:04",
+      "extras": null,
+      "is_scheduled": false,
+      "is_arriving": false,
+      "error": null
+    },
+    {
+      "route_label": "101",
+      "destination": {
+        "en": "Kennedy Town",
+        "zh_hant": "堅尼地城"
+      },
+      "transport": "Ctb",
+      "stop_label": null,
+      "minutes": 7,
+      "clock": "14:09",
+      "extras": {
+        "en": "via Sheung Wan",
+        "zh_hant": "經上環"
+      },
+      "is_scheduled": false,
+      "is_arriving": false,
+      "error": null
+    },
+    {
+      "route_label": "3M",
+      "destination": {
+        "en": "Tung Chung",
+        "zh_hant": "東涌"
+      },
+      "transport": "Nlb",
+      "stop_label": {
+        "en": "Mui Wo Ferry Pier",
+        "zh_hant": "梅窩碼頭"
+      },
+      "minutes": 18,
+      "clock": "14:20",
+      "extras": null,
+      "is_scheduled": true,
+      "is_arriving": false,
+      "error": null
+    },
+    {
+      "route_label": "27",
+      "destination": {
+        "en": "Mong Kok",
+        "zh_hant": "旺角"
+      },
+      "transport": "Kmb",
+      "stop_label": null,
+      "minutes": null,
+      "clock": null,
+      "extras": null,
+      "is_scheduled": false,
+      "is_arriving": false,
+      "error": {
+        "kind": "empty"
+      }
+    }
+  ],
+  "status": {
+    "stale": true,
+    "data_age_secs": 180,
+    "health": "Degraded"
+  },
+  "max_rows": 6,
+  "truncation": "Ellipsis"
+}

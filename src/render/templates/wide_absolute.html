@@ -1,0 +1,26 @@
+<div class="root flex flex-col">
+  <div class="title">{{title}}</div>
+  <div class="rows flex flex-col">
+    <div class="row flex flex-row items-center justify-between">
+      <div class="left flex flex-row items-center">
+        <div class="route">{{route_label}}</div>
+        <div class="body flex flex-col">
+          <div class="dest">{{destination}}</div>
+          <div class="stop">{{stop_label}}</div>
+          <div class="extras">{{extras}}</div>
+        </div>
+      </div>
+      <div class="eta flex flex-col items-end justify-center">
+        <div class="eta-primary">{{eta_primary}}</div>
+        <div class="eta-secondary">{{eta_secondary}}</div>
+      </div>
+      <div class="msg">{{msg}}</div>
+    </div>
+  </div>
+  <div class="rule"></div>
+  <div class="strip flex flex-row items-center justify-between">
+    <div class="stale">{{stale}}</div>
+    <div class="age">{{age}}</div>
+    <div class="health">{{health}}</div>
+  </div>
+</div>

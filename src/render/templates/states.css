@@ -1,0 +1,4 @@
+/* State hooks applied by the engine as extra classes (black-only templates). */
+.scheduled { font-weight: 400; }
+.eta-arriving { background-color: #000; color: #fff; }
+.route-arriving { background-color: #000; color: #fff; }
