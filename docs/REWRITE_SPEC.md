@@ -170,6 +170,7 @@ Tech: axum — SSR minijinja templates (port of v1 Jinja templates conceptually)
 ## 14. Coding standards
 
 - **Rust, canonical (2026)**: `rust-toolchain.toml` pins toolchain; the crate declares `edition = "2024"` and an MSRV (`package.rust-version`); lint policy lives in **`Cargo.toml`'s `[lints]` table** (workspace-level `rust.unsafe_code = "forbid"`, `rust.unreachable_pub = "warn"`, curated clippy groups — not `#![deny(...)]` scatter). `cargo fmt --check` + `cargo clippy --all-targets --all-features -- -D warnings` (warnings denied on the CLI, never in source) + `cargo audit` + `cargo deny` on schedule; `--locked` builds everywhere.
+- **Housekeeping (the codebase is the agents' teacher)**: `todo!`/`unimplemented!`/`unwrap`-in-non-spike paths are lint-denied — a temporary workaround must be labeled `shortcut: <the limit>, <when to upgrade>` at the moment it is written, so it reads as debt, not as house style; deprecated/dead code is deleted in the change that obsoletes it, never parked for the next agent to copy.
 - **Front-end**: template/Screens authoring **must load the `frontend-design` skill** (distinctive, intentional visual direction — no default boilerplate look) before any UI work starts; i18n + status-strip constraints from §§6/10 apply to anything designed.
 
 ## 15. Open items / phase 2
