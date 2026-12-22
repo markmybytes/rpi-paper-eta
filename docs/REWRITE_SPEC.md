@@ -130,6 +130,12 @@ Tech: axum — SSR minijinja templates (port of v1 Jinja templates conceptually)
 - Deterministic provider fixtures (recorded upstream JSON → processors).
 - Golden render tests: template × resolution × format → plane bytes hash, **generated per target arch** (integer-px rounding per §6); panel emulator (file-backed frames) so CI never touches hardware.
 - Processor-contract lore fixtures (§7) — normalization regressions surface in CI.
+
+**Verification layering (deterministic-first).** Confidence stacks bottom-up; each layer only handles what the one below cannot:
+1. **Codebase** — contracts enforce invariants *by construction*: descriptors validated at parse (invalid states unrepresentable), newtype IDs, exhaustive enums; docs describe, types enforce.
+2. **Static analysis** — fmt/clippy/audit gates, golden render matrices, compile-time template checks, plus **property-based tests** (`proptest`) for the sampling-blind spots: `RenderFrame` bit-packing round-trips at arbitrary widths, cron parser against a reference, cache-swap property (*no sequence of upstream failures ever replaces a good cache*), renderer determinism across repeated runs.
+3. **Runtime verification** — validated-swap caches, clock sanity gate, provider health FSM, staleness precedence, crash-dedupe on restart.
+4. **Prose** — spec/plan/rules only for what cannot be a check. Standing rule for every contributor and agent working this repo ("code is memory"): **when correcting a mistake, first ask whether the correction can be a test, lint, or type; prose rules are the last resort, not the first.**
 - CI: GitHub Actions house format (two files: `ci.yml` gate + `release.yml` publish), per the author's established convention — see `M0`/`M5` of the plan for the codified workflow spec.
 
 ## 12. Deployment
