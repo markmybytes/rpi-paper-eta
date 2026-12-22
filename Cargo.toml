@@ -48,6 +48,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Panel SPI/GPIO backend (spec §5): rppal, spidev + gpio-cdev, no C bindings.
 rppal = "0.19"
+# systemd watchdog ping (spec §8); daemon.rs no-ops off-linux.
+sd-notify = "0.5"
 
 [dev-dependencies]
 proptest = "1"

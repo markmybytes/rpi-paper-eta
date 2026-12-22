@@ -80,6 +80,12 @@ enum Command {
         #[arg(long)]
         rotation: Option<u16>,
     },
+    /// M4 service daemon: scheduler loop + display actor + web server (spec §4).
+    Service {
+        /// Config file override (default config.toml or `PAPER_ETA_CONFIG`).
+        #[arg(long)]
+        config: Option<std::path::PathBuf>,
+    },
 }
 
 fn main() {
@@ -142,7 +148,19 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Command::Service { config } => {
+            if let Err(e) = service_cmd(config.as_deref()) {
+                eprintln!("service: {e}");
+                std::process::exit(1);
+            }
+        }
     }
+}
+
+fn service_cmd(config_path: Option<&Path>) -> Result<(), String> {
+    let path = paper_eta::config::resolve_config_path(config_path.and_then(Path::to_str));
+    let config = paper_eta::config::Config::load(&path).map_err(|e| e.to_string())?;
+    paper_eta::daemon::run_service(config).map_err(|e| e.to_string())
 }
 
 /// M3 dev harness: replay fixtures through the real pipeline into the emu
@@ -471,7 +489,8 @@ fn render_cmd(fixture: &Path, template_id: &str, out: &Path, rotation: u16) -> R
     for channel in frame.channels() {
         let bits = frame.packed(channel).map_err(|e| e.to_string())?;
         let path = out.join(format!("{}_{channel}.png", template.id));
-        write_plane_png(&path, frame.width(), frame.height(), bits)?;
+        paper_eta::daemon::write_plane_png(&path, frame.width(), frame.height(), bits)
+            .map_err(|e| e.to_string())?;
         written.push((channel, bits.len(), path));
     }
     println!(
@@ -486,27 +505,5 @@ fn render_cmd(fixture: &Path, template_id: &str, out: &Path, rotation: u16) -> R
     for warning in &output.warnings {
         println!("warning: {warning}");
     }
-    Ok(())
-}
-
-/// Write one packed MSB-first plane as a 1-bit grayscale PNG. Plane bits are
-/// 1 = ink, PNG 1-bit grayscale is 0 = black / 1 = white, so invert each byte
-/// (pad bits invert from 0 to 1 = white, which is what the margin should be).
-fn write_plane_png(path: &Path, width: u16, height: u16, bits: &[u8]) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut encoder = png::Encoder::new(
-        std::io::BufWriter::new(file),
-        u32::from(width),
-        u32::from(height),
-    );
-    encoder.set_color(png::ColorType::Grayscale);
-    encoder.set_depth(png::BitDepth::One);
-    let mut writer = encoder
-        .write_header()
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let inverted: Vec<u8> = bits.iter().map(|b| !b).collect();
-    writer
-        .write_image_data(&inverted)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(())
 }
