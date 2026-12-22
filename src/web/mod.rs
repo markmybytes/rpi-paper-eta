@@ -9,19 +9,16 @@
 //! (stale badge, provider health, data age). Core flows MUST work with
 //! JS disabled (spec §10).
 //!
-//! # Seam notes for the daemon lane (blockers, not silent workarounds)
+//! # Seam notes for the daemon lane
 //!
 //! - `WebDeps.storage` is `Arc<dyn Storage>` — the trait's write methods
 //!   take `&mut self`, which a shared `Arc` cannot provide. Web opens its
-//!   own second SQLite connection (WAL + `busy_timeout`, same file) for
-//!   writes and reads it for log listing. `upgrade:` `WebDeps` should carry
-//!   `Arc<Mutex<dyn Storage>>` or a dedicated handle type.
-//! - The tick pipeline (transport, panel geometry, provider health FSM,
-//!   data age) is not reachable through `WebDeps`, so manual refresh runs a
-//!   web-owned [`Pipeline`] against the same storage/display handles, and
-//!   the status page cannot yet show provider health / live data age.
-//!   `upgrade:` daemon lane extends `WebDeps` with a pipeline or tick-runner
-//!   handle; `web::app` then wires it instead of building its own.
+//!   own second SQLite connection (WAL + `busy_timeout`) at the
+//!   authoritative `WebDeps.db_path` the daemon hands over, and reads it
+//!   for writes/log listing.
+//! - The daemon injects its tick runner through `WebDeps.tick_runner` so
+//!   manual refresh shares the scheduler's pipeline/transport/cache state;
+//!   the web-owned fallback remains for the dev harness (`tick_runner: None`).
 
 pub mod cron;
 pub mod i18n;
@@ -39,7 +36,7 @@ use axum::Router;
 use minijinja::Environment;
 
 use super::daemon::WebDeps;
-use crate::config::{Config, ConfigError, Profile, resolve_config_path};
+use crate::config::{Config, ConfigError, Profile};
 use crate::contracts::model::Locale;
 use crate::pipeline::{Pipeline, PipelineConfig};
 use crate::provider::clock::TimeSource;
@@ -54,12 +51,6 @@ use crate::web::i18n::I18n;
 pub(crate) static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Derived runtime paths (config file + defaults, resolved at startup).
-///
-/// shortcut: the daemon's live `Config` handle and the real config path are
-/// not in `WebDeps`, so the web lane re-reads the config file (env-aware via
-/// `resolve_config_path(None)`; a CLI `--config` flag is invisible here).
-/// upgrade: daemon lane passes the loaded `Config` + its path through
-/// `WebDeps`.
 #[derive(Debug, Clone)]
 pub struct WebPaths {
     pub storage_dir: PathBuf,
@@ -113,21 +104,21 @@ impl AppState {
 /// # Errors
 /// See [`WebError`] (template/fluent bundle load failures at startup).
 pub fn app(deps: WebDeps) -> Result<Router, WebError> {
-    let config_path = resolve_config_path(None);
-    let config = match Config::load(&config_path) {
-        Ok(config) => config,
-        // Boot validates config loudly; the web UI falls back to defaults
-        // so CRUD still works on a fresh install.
-        Err(_) => default_config(),
-    };
+    let config_path = deps.config_path.clone();
+    let config = deps.config.clone();
     let storage_dir = PathBuf::from(&config.paths.storage_dir);
     let screen_dump_dir = PathBuf::from(&config.paths.screen_dump_dir);
-    let db_path = pick_db_path(&storage_dir);
+    let db_path = deps.db_path.clone();
     let store = SqliteStorage::open(&db_path).map_err(|e| WebError::Storage(e.to_string()))?;
     let i18n = I18n::load()?;
     let env = templates::env()?;
     let default_locale = parse_locale(&config.locale.ui_locale);
-    let runner = build_tick_runner(&config, &deps, &db_path, &storage_dir);
+    // Daemon injects its own runner (same transport/cache state as scheduled
+    // ticks); the fallback keeps the dev harness working without a daemon.
+    let runner = deps
+        .tick_runner
+        .clone()
+        .or_else(|| build_tick_runner(&config, &deps, &db_path, &storage_dir));
 
     let state = Arc::new(AppState {
         deps,
@@ -157,20 +148,6 @@ pub(crate) fn default_config() -> Config {
         locale: crate::config::LocaleConfig::default(),
         cache: crate::config::CacheConfig::default(),
         log: crate::config::LogConfig::default(),
-    }
-}
-
-/// DB file: the production name, then the dev-harness name, else the
-/// production name (created on first open).
-fn pick_db_path(storage_dir: &Path) -> PathBuf {
-    let primary = storage_dir.join("paper_eta.db");
-    let dev = storage_dir.join("dev.db");
-    if primary.is_file() {
-        primary
-    } else if dev.is_file() {
-        dev
-    } else {
-        primary
     }
 }
 

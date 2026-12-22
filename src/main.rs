@@ -160,7 +160,7 @@ fn main() {
 fn service_cmd(config_path: Option<&Path>) -> Result<(), String> {
     let path = paper_eta::config::resolve_config_path(config_path.and_then(Path::to_str));
     let config = paper_eta::config::Config::load(&path).map_err(|e| e.to_string())?;
-    paper_eta::daemon::run_service(config).map_err(|e| e.to_string())
+    paper_eta::daemon::run_service(config, path).map_err(|e| e.to_string())
 }
 
 /// M3 dev harness: replay fixtures through the real pipeline into the emu

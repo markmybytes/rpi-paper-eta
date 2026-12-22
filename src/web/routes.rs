@@ -2124,6 +2124,10 @@ mod tests {
             display,
             scheduler: Scheduler::new(),
             storage: Arc::new(LockedStorage(Mutex::new(store))),
+            config: Config::load(&dir.join("config.toml")).unwrap(),
+            config_path: dir.join("config.toml"),
+            db_path: dir.join("paper_eta.db"),
+            tick_runner: None,
         };
         let web_store = SqliteStorage::open(dir.join("paper_eta.db")).unwrap();
         Arc::new(AppState {

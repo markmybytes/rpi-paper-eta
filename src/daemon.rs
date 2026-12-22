@@ -44,18 +44,31 @@ pub struct WebDeps {
     // SharedStorage (Mutex<SqliteStorage>) which is Send+Sync; upgrade: a
     // connection-pool handle type if web contention ever shows up.
     pub storage: std::sync::Arc<dyn Storage + Send + Sync>,
+    /// Loaded, validated config (web uses this instead of re-reading the file).
+    pub config: Config,
+    /// Resolved config path (CLI `--config` / `PAPER_ETA_CONFIG` / default).
+    pub config_path: PathBuf,
+    /// Exact SQLite file the daemon opened; web opens its second WAL
+    /// connection here (WAL allows two connections, one filename).
+    pub db_path: PathBuf,
+    /// Daemon tick runner; `None` lets web build its dev fallback.
+    pub tick_runner: Option<crate::web::TickRunner>,
+}
+
+fn db_path_for(storage_dir: &Path) -> PathBuf {
+    storage_dir.join("paper_eta.db")
 }
 
 /// Run the `service` profile to completion (blocks until shutdown).
 ///
 /// # Errors
 /// See [`DaemonError`].
-pub fn run_service(config: Config) -> Result<(), DaemonError> {
+pub fn run_service(config: Config, config_path: PathBuf) -> Result<(), DaemonError> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async move {
-        let handle = ServiceParts::start(config).await?;
+        let handle = ServiceParts::start(config, config_path).await?;
         wait_for_shutdown_signal().await;
         handle.shutdown().await
     })
@@ -194,15 +207,22 @@ struct LoopState {
 /// tests can start/stop the daemon without owning the process lifetime.
 pub struct ServiceParts;
 
+/// Manual refresh request sent to the scheduler loop thread (web tick runner).
+struct ManualRequest {
+    schedule_id: i64,
+    reply: tokio::sync::oneshot::Sender<crate::web::TickReport>,
+}
+
 /// Running service handles (loop, web server, watchdog, display actor).
 pub struct ServiceHandle {
     shutdown_tx: watch::Sender<bool>,
-    manual_tx: mpsc::Sender<()>,
+    manual_tx: mpsc::Sender<ManualRequest>,
     loop_thread: std::thread::JoinHandle<Result<(), DaemonError>>,
     web_task: JoinHandle<()>,
     watchdog_task: Option<JoinHandle<()>>,
     display: DisplayHandle,
     web_addr: std::net::SocketAddr,
+    db_path: PathBuf,
     watchdog_pings: Arc<AtomicU64>,
 }
 
@@ -211,10 +231,10 @@ impl ServiceParts {
     ///
     /// # Errors
     /// See [`DaemonError`].
-    pub async fn start(config: Config) -> Result<ServiceHandle, DaemonError> {
+    pub async fn start(config: Config, config_path: PathBuf) -> Result<ServiceHandle, DaemonError> {
         let transport: Arc<dyn Transport + Send + Sync> =
             Arc::new(UreqTransport::new(DEFAULT_USER_AGENT, DEFAULT_TIMEOUT));
-        Self::start_with(config, transport, Arc::new(SystemdWatchdog)).await
+        Self::start_with(config, config_path, transport, Arc::new(SystemdWatchdog)).await
     }
 
     /// Start the service profile with injected transport + watchdog (tests).
@@ -223,12 +243,14 @@ impl ServiceParts {
     /// See [`DaemonError`].
     pub async fn start_with(
         config: Config,
+        config_path: PathBuf,
         transport: Arc<dyn Transport + Send + Sync>,
         watchdog: Arc<dyn Watchdog>,
     ) -> Result<ServiceHandle, DaemonError> {
         let storage_dir = PathBuf::from(&config.paths.storage_dir);
         std::fs::create_dir_all(&storage_dir)?;
-        let sqlite = SqliteStorage::open(storage_dir.join("paper-eta.db"))?;
+        let db_path = db_path_for(&storage_dir);
+        let sqlite = SqliteStorage::open(&db_path)?;
         let shared = SharedStorage::new(sqlite);
 
         let bind = format!("{}:{}", config.web.bind_address, config.web.port);
@@ -246,7 +268,8 @@ impl ServiceParts {
         let scheduler_alive = Arc::new(AtomicBool::new(true));
         let watchdog_pings = Arc::new(AtomicU64::new(0));
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (manual_tx, manual_rx) = mpsc::channel::<()>(4);
+        let (manual_tx, manual_rx) = mpsc::channel::<ManualRequest>(4);
+        let runner = tick_runner(manual_tx.clone());
 
         let watchdog_task = spawn_watchdog_pinger(
             Arc::clone(&watchdog),
@@ -261,13 +284,16 @@ impl ServiceParts {
             // own stateful instance (clock gate + next-fire map).
             scheduler: Scheduler::new(),
             storage: storage_dyn,
+            config: config.clone(),
+            config_path,
+            db_path: db_path.clone(),
+            tick_runner: Some(runner),
         };
         let router = match crate::web::app(deps) {
             Ok(router) => router,
             Err(err) => {
-                // shortcut: /healthz-only fallback while web::app() is a stub;
-                // upgrade: drop once the web app is always Ok and mounts
-                // /healthz itself.
+                // Web app failed to build (templates/fluent/storage): keep
+                // /healthz reachable so the daemon still reports liveness.
                 eprintln!("daemon: web app unavailable ({err}); serving /healthz only");
                 healthz_router(display.clone(), Arc::clone(&scheduler_alive))
             }
@@ -316,6 +342,7 @@ impl ServiceParts {
             watchdog_task,
             display,
             web_addr,
+            db_path,
             watchdog_pings,
         })
     }
@@ -326,6 +353,12 @@ impl ServiceHandle {
     #[must_use]
     pub fn web_addr(&self) -> std::net::SocketAddr {
         self.web_addr
+    }
+
+    /// Authoritative SQLite path the daemon opened (and handed to web).
+    #[must_use]
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
     }
 
     /// Display actor handle (liveness checks / tests).
@@ -345,10 +378,17 @@ impl ServiceHandle {
     /// # Errors
     /// [`DaemonError::Task`] when the scheduler loop is gone.
     pub async fn manual_refresh(&self) -> Result<(), DaemonError> {
+        let (reply, rx) = tokio::sync::oneshot::channel();
         self.manual_tx
-            .send(())
+            .send(ManualRequest {
+                schedule_id: 0,
+                reply,
+            })
             .await
-            .map_err(|_| DaemonError::Task("scheduler loop stopped".into()))
+            .map_err(|_| DaemonError::Task("scheduler loop stopped".into()))?;
+        rx.await
+            .map_err(|_| DaemonError::Task("scheduler loop dropped the refresh".into()))?;
+        Ok(())
     }
 
     /// Graceful stop: signal the loop and web server, wait for the display
@@ -365,6 +405,7 @@ impl ServiceHandle {
             watchdog_task,
             display: _,
             web_addr: _,
+            db_path: _,
             watchdog_pings: _,
         } = self;
         let _ = shutdown_tx.send(true);
@@ -386,6 +427,36 @@ async fn shutdown_requested(rx: &mut watch::Receiver<bool>) {
         return;
     }
     let _ = rx.changed().await;
+}
+
+/// Web tick runner: forwards manual refresh requests to the scheduler loop
+/// thread so the UI uses the same pipeline/transport/clock state as
+/// scheduled ticks.
+fn tick_runner(manual_tx: mpsc::Sender<ManualRequest>) -> crate::web::TickRunner {
+    Arc::new(move |schedule_id: i64| {
+        let manual_tx = manual_tx.clone();
+        Box::pin(async move {
+            let (reply, rx) = tokio::sync::oneshot::channel();
+            if manual_tx
+                .send(ManualRequest { schedule_id, reply })
+                .await
+                .is_err()
+            {
+                return crate::web::TickReport {
+                    schedule_id,
+                    running: false,
+                    failed: true,
+                    message: "scheduler loop stopped".into(),
+                };
+            }
+            rx.await.unwrap_or_else(|_| crate::web::TickReport {
+                schedule_id,
+                running: false,
+                failed: true,
+                message: "scheduler loop dropped the refresh".into(),
+            })
+        })
+    })
 }
 
 async fn wait_for_shutdown_signal() {
@@ -413,7 +484,7 @@ async fn wait_for_shutdown_signal() {
 async fn scheduler_loop(
     mut state: LoopState,
     mut shutdown_rx: watch::Receiver<bool>,
-    mut manual_rx: mpsc::Receiver<()>,
+    mut manual_rx: mpsc::Receiver<ManualRequest>,
     scheduler_alive: Arc<AtomicBool>,
 ) -> Result<(), DaemonError> {
     let result = scheduler_loop_inner(&mut state, &mut shutdown_rx, &mut manual_rx).await;
@@ -432,7 +503,7 @@ async fn scheduler_loop(
 async fn scheduler_loop_inner(
     state: &mut LoopState,
     shutdown_rx: &mut watch::Receiver<bool>,
-    manual_rx: &mut mpsc::Receiver<()>,
+    manual_rx: &mut mpsc::Receiver<ManualRequest>,
 ) -> Result<(), DaemonError> {
     let descriptor = find_panel(&state.config.panel.id)
         .ok_or_else(|| {
@@ -465,7 +536,8 @@ async fn scheduler_loop_inner(
         };
         for id in ids {
             if let Some(schedule) = schedules.iter().find(|s| s.id == id) {
-                tick_schedule(schedule, &mut pipeline, state, &clock, &screen_dump_dir).await;
+                let _ =
+                    tick_schedule(schedule, &mut pipeline, state, &clock, &screen_dump_dir).await;
             }
         }
         let wait = if unsane {
@@ -475,16 +547,78 @@ async fn scheduler_loop_inner(
         };
         tokio::select! {
             () = shutdown_requested(shutdown_rx) => break,
-            Some(()) = manual_rx.recv() => {
-                let schedules = state.storage.list_schedules()?;
-                for schedule in schedules.iter().filter(|s| s.enabled) {
-                    tick_schedule(schedule, &mut pipeline, state, &clock, &screen_dump_dir).await;
-                }
+            Some(request) = manual_rx.recv() => {
+                let ManualRequest { schedule_id, reply } = request;
+                let report = run_manual_ticks(
+                    schedule_id,
+                    &mut pipeline,
+                    state,
+                    &clock,
+                    &screen_dump_dir,
+                )
+                .await;
+                let _ = reply.send(report);
             }
             () = tokio::time::sleep(wait) => {}
         }
     }
     Ok(())
+}
+
+struct TickResult {
+    failed: bool,
+    message: Option<String>,
+}
+
+async fn run_manual_ticks(
+    schedule_id: i64,
+    pipeline: &mut Pipeline,
+    state: &mut LoopState,
+    clock: &dyn TimeSource,
+    screen_dump_dir: &Path,
+) -> crate::web::TickReport {
+    let schedules = match state.storage.list_schedules() {
+        Ok(schedules) => schedules,
+        Err(err) => {
+            return crate::web::TickReport {
+                schedule_id,
+                running: false,
+                failed: true,
+                message: format!("list schedules: {err}"),
+            };
+        }
+    };
+    let targets: Vec<Schedule> = if schedule_id == 0 {
+        schedules.into_iter().filter(|s| s.enabled).collect()
+    } else {
+        schedules
+            .into_iter()
+            .filter(|s| s.id == schedule_id)
+            .collect()
+    };
+    if targets.is_empty() {
+        return crate::web::TickReport {
+            schedule_id,
+            running: false,
+            failed: true,
+            message: "no such schedule".into(),
+        };
+    }
+    let mut messages = Vec::new();
+    let mut any_failed = false;
+    for schedule in &targets {
+        let result = tick_schedule(schedule, pipeline, state, clock, screen_dump_dir).await;
+        if let Some(message) = result.message {
+            messages.push(format!("{}: {message}", schedule.id));
+        }
+        any_failed |= result.failed;
+    }
+    crate::web::TickReport {
+        schedule_id,
+        running: false,
+        failed: any_failed,
+        message: messages.join("; "),
+    }
 }
 
 async fn tick_schedule(
@@ -493,8 +627,8 @@ async fn tick_schedule(
     state: &mut LoopState,
     clock: &dyn TimeSource,
     screen_dump_dir: &Path,
-) {
-    match pipeline
+) -> TickResult {
+    let result = match pipeline
         .tick(
             schedule,
             &mut state.storage,
@@ -504,24 +638,40 @@ async fn tick_schedule(
         )
         .await
     {
-        Ok(TickOutcome::ClockUnsane) => {}
-        Ok(TickOutcome::Rendered { schedule_id, .. }) => {
+        Ok(TickOutcome::ClockUnsane) => TickResult {
+            failed: true,
+            message: Some("clock not sane yet".into()),
+        },
+        Ok(TickOutcome::Rendered {
+            schedule_id,
+            error_message,
+            ..
+        }) => {
             if matches!(state.display.state().last_result, Some(Ok(())))
                 && let Some(frame) = state.display.retained_frame()
                 && let Err(err) = write_screen_dump(screen_dump_dir, Some(schedule_id), &frame)
             {
                 eprintln!("daemon: screen dump failed: {err}");
             }
+            TickResult {
+                failed: false,
+                message: error_message,
+            }
         }
         Err(err) => {
             eprintln!("daemon: tick for schedule {} failed: {err}", schedule.id);
+            TickResult {
+                failed: true,
+                message: Some(err.to_string()),
+            }
         }
-    }
+    };
     state.watchdog.ping();
     state.pings.fetch_add(1, Ordering::Relaxed);
     if let Err(err) = state.display.send(DisplayCommand::Sleep).await {
         eprintln!("daemon: panel sleep failed: {err}");
     }
+    result
 }
 
 /// Max idle wait between scheduler observations (picks up clock jumps and
@@ -782,7 +932,7 @@ mod tests {
     fn seed_db(config: &Config) -> i64 {
         let dir = PathBuf::from(&config.paths.storage_dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let mut storage = SqliteStorage::open(dir.join("paper-eta.db")).unwrap();
+        let mut storage = SqliteStorage::open(db_path_for(&dir)).unwrap();
         let group = storage
             .upsert_group(&BookmarkGroup {
                 id: 0,
@@ -814,8 +964,6 @@ mod tests {
                 name: Some("Every 2 minutes".into()),
                 group_id: Some(group.id),
                 eta_format: EtaFormat::Mixed,
-                // storage::sqlite currently rejects NULL layout (Auto) on read;
-                // seed an explicit canonical layout until the storage lane fixes it.
                 layout: Layout::Canonical {
                     class: AspectClass::Wide,
                     format: EtaFormat::Mixed,
@@ -859,15 +1007,32 @@ mod tests {
         Ok(response)
     }
 
+    fn http_post(addr: SocketAddr, path: &str, body: &str) -> std::io::Result<String> {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(addr)?;
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response)?;
+        Ok(response)
+    }
+
     #[tokio::test]
     async fn service_boots_healthz_reports_both_live_and_shutdown_is_clean() {
         let dir = temp_dir("healthz");
         let config = test_config(&dir);
         seed_db(&config);
-        let handle =
-            ServiceParts::start_with(config, replay_transport(), Arc::new(SystemdWatchdog))
-                .await
-                .unwrap();
+        let handle = ServiceParts::start_with(
+            config,
+            dir.join("config.toml"),
+            replay_transport(),
+            Arc::new(SystemdWatchdog),
+        )
+        .await
+        .unwrap();
         let addr = handle.web_addr();
         let response = tokio::task::spawn_blocking(move || http_get(addr, "/healthz"))
             .await
@@ -899,6 +1064,7 @@ mod tests {
         let schedule_id = seed_db(&config);
         let handle = ServiceParts::start_with(
             config.clone(),
+            dir.join("config.toml"),
             replay_transport(),
             Arc::new(SystemdWatchdog),
         )
@@ -911,7 +1077,7 @@ mod tests {
         wait_until(|| handle.watchdog_pings() >= 1).await;
 
         // Change the schedule layout so the second render differs.
-        let db = PathBuf::from(&config.paths.storage_dir).join("paper-eta.db");
+        let db = db_path_for(&PathBuf::from(&config.paths.storage_dir));
         let mut storage = SqliteStorage::open(&db).unwrap();
         let mut schedule = storage
             .list_schedules()
@@ -952,5 +1118,104 @@ mod tests {
     fn watchdog_noop_ping_is_safe_off_linux() {
         let watchdog = SystemdWatchdog;
         watchdog.ping();
+    }
+
+    #[tokio::test]
+    async fn web_uses_daemon_db_path_config_path_and_tick_runner() {
+        let dir = temp_dir("web-wiring");
+        let config = test_config(&dir);
+        let config_path = dir.join("custom-config.toml");
+        std::fs::write(&config_path, toml::to_string_pretty(&config).unwrap()).unwrap();
+        let schedule_id = seed_db(&config);
+        let handle = ServiceParts::start_with(
+            config.clone(),
+            config_path.clone(),
+            replay_transport(),
+            Arc::new(SystemdWatchdog),
+        )
+        .await
+        .unwrap();
+        let addr = handle.web_addr();
+        let db_path = handle.db_path().to_path_buf();
+        assert_eq!(
+            db_path,
+            PathBuf::from(&config.paths.storage_dir).join("paper_eta.db")
+        );
+
+        let dump = PathBuf::from(&config.paths.screen_dump_dir).join(format!("{schedule_id}.png"));
+        wait_until(|| dump.is_file()).await;
+        let first_bytes = std::fs::read(&dump).unwrap();
+        let baseline_pings = handle.watchdog_pings();
+
+        // 1. Web's second WAL connection opens the daemon's authoritative db.
+        let post_addr = addr;
+        let response = tokio::task::spawn_blocking(move || {
+            http_post(post_addr, "/groups/save", "id=0&name=WebWritten")
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(response.starts_with("HTTP/1.1 303"), "{response}");
+        let mut db = SqliteStorage::open(&db_path).unwrap();
+        let groups = db.list_groups().unwrap();
+        assert!(
+            groups.iter().any(|g| g.name == "WebWritten"),
+            "web write landed in the daemon db: {groups:?}"
+        );
+
+        // 2. Panel save writes the CLI-resolved config path.
+        let post_addr = addr;
+        let response = tokio::task::spawn_blocking(move || {
+            http_post(post_addr, "/panel/save", "panel_id=epd3in7&rotation=90")
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(response.starts_with("HTTP/1.1 303"), "{response}");
+        assert_eq!(Config::load(&config_path).unwrap().panel.rotation, 90);
+
+        // 3. Manual refresh via the web route runs the daemon's tick runner:
+        // replay transport, same pipeline, watchdog ping + screen dump.
+        let mut schedule = db
+            .list_schedules()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == schedule_id)
+            .unwrap();
+        schedule.layout = Layout::Canonical {
+            class: AspectClass::Wide,
+            format: EtaFormat::Relative,
+        };
+        db.upsert_schedule(&schedule).unwrap();
+        db.close().unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let post_addr = addr;
+        let response = tokio::task::spawn_blocking(move || http_post(post_addr, "/refresh", ""))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(response.starts_with("HTTP/1.1 303"), "{response}");
+        assert!(response.contains("refresh-queued"), "{response}");
+        wait_until(|| {
+            std::fs::read(&dump).is_ok_and(|bytes| bytes != first_bytes)
+                && handle.watchdog_pings() > baseline_pings
+        })
+        .await;
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let (layout, error): (String, Option<String>) = conn
+            .query_row(
+                "SELECT layout, error_message FROM refresh_logs ORDER BY id DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(layout, "wide.relative");
+        assert!(
+            error.is_none(),
+            "replay transport resolved cleanly: {error:?}"
+        );
+
+        handle.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
