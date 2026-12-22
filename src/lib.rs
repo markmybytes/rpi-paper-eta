@@ -4,4 +4,7 @@
 // Tests assert with unwrap/expect; production paths must propagate (spec §14).
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod config;
 pub mod contracts;
+pub mod health;
+pub mod storage;
