@@ -252,9 +252,10 @@ ExecStart=/opt/paper-eta/paper-eta service --config /etc/paper-eta/config.toml
 Environment=PAPER_ETA_CONFIG=/etc/paper-eta/config.toml
 Restart=on-failure
 RestartSec=10
-# WatchdogSec omitted: the daemon does not sd_notify yet (src/daemon.rs is an
-# M4 stub). Add WatchdogSec=300 once sd_notify + the /healthz HTTP route land.
-# shortcut: no systemd watchdog until daemon sd_notify lands, before v2.0.0 release
+# The daemon sd_notifies WATCHDOG=1 after each tick + a WATCHDOG_USEC/2
+# pinger (src/daemon.rs SystemdWatchdog); 5min covers the worst-case
+# render+fetch tick with margin.
+WatchdogSec=300
 
 [Install]
 WantedBy=multi-user.target
