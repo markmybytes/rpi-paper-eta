@@ -457,6 +457,10 @@ impl Storage for SqliteStorage {
         Ok(())
     }
 
+    /// Appends a row and applies the v1 purge semantic (`purge_logs` in
+    /// `paper_eta/src/database.py:161`): after the insert, if the table holds
+    /// more than 120 rows, delete the oldest 60. The table therefore
+    /// oscillates 121 -> 61 -> ... -> 121, not a flat 120-row cap.
     fn append_refresh_log(&mut self, log: &RefreshLog) -> Result<i64, StorageError> {
         let created_at = log.created_at.unwrap_or_else(now_unix);
         let conn = self.conn_mut()?;
@@ -474,13 +478,15 @@ impl Storage for SqliteStorage {
             ],
         )?;
         let id = tx.last_insert_rowid();
-        // v1 semantic: 120-row cap, overflow trims oldest rows so newest stay.
-        tx.execute(
-            "DELETE FROM refresh_logs WHERE id NOT IN (
-                SELECT id FROM refresh_logs ORDER BY id DESC LIMIT 120
-             )",
-            [],
-        )?;
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM refresh_logs", [], |r| r.get(0))?;
+        if count > 120 {
+            tx.execute(
+                "DELETE FROM refresh_logs WHERE id IN (
+                    SELECT id FROM refresh_logs ORDER BY id ASC LIMIT 60
+                 )",
+                [],
+            )?;
+        }
         tx.commit()?;
         Ok(id)
     }
@@ -654,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn refresh_logs_cap_at_120_keeping_newest() {
+    fn refresh_logs_purge_oldest_60_on_overflow() {
         let path = temp_db("refresh-log");
         let mut storage = SqliteStorage::open(&path).unwrap();
         let log = RefreshLog {
@@ -676,9 +682,14 @@ mod tests {
         let min_id: i64 = conn
             .query_row("SELECT MIN(id) FROM refresh_logs", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 120);
-        // oldest 30 of 150 gone (autoincrement ids 1..=150 -> 31..=150 kept)
-        assert_eq!(min_id, 31);
+        let max_id: i64 = conn
+            .query_row("SELECT MAX(id) FROM refresh_logs", [], |r| r.get(0))
+            .unwrap();
+        // purge fires at append #121 (121 -> 61), then 29 more appends -> 90;
+        // autoincrement ids 1..=150 -> oldest 60 gone, 61..=150 kept.
+        assert_eq!(count, 90);
+        assert_eq!(min_id, 61);
+        assert_eq!(max_id, 150);
         storage.close().unwrap();
         let _ = std::fs::remove_file(&path);
     }
