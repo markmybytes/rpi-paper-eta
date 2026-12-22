@@ -1,0 +1,16 @@
+{
+  "arch": "x86_64",
+  "template": "square.mixed",
+  "width": 400,
+  "height": 300,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:square.mixed",
+  "model_fnv1a_64": "a4d8e4e7f66a4afe",
+  "content_hash": "6e309972f4f85891",
+  "warnings": [],
+  "plane_files": [
+    "square.mixed_400x300_black_black.bin"
+  ]
+}

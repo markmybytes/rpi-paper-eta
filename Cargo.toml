@@ -30,6 +30,7 @@ lightningcss = { version = "=1.0.0-alpha.72", default-features = false }
 taffy = { version = "=0.17.0", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
 swash = { version = "=0.2.11", default-features = false, features = ["std", "scale", "render"] }
 unicode-linebreak = "=0.1.5"
+png = "0.17"
 
 [dev-dependencies]
 proptest = "1"

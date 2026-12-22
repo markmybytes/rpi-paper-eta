@@ -25,9 +25,17 @@ n/a on Windows (VmRSS is Linux-only).
 Ceilings (spec §2): idle RSS <= 30 MB on Zero W (10-15 MB stretch);
 escalation per risk R3 if blown.
 
-## T2.4 — render bench (pending M2)
+## T2.4 — render bench (2026-12-22 x86 host; Zero W pending hardware)
+
+Host: windows-gnu dev PC, x86_64, Rust 1.100.1. Input: `tests/fixtures/render/wide_mixed.json`,
+template `wide.mixed` (480x280, black+red), 10 consecutive renders after 1 warm-up
+(in-process bench, median of 10).
 
 | metric | x86 dev | Zero W |
 |---|---|---|
-| render time (wide template, 480x280) | pending | HARDWARE — pending |
-| render peak RSS | pending | HARDWARE — pending |
+| render time median (release) | 2.921 ms | HARDWARE — pending |
+| render time median (dev) | 25.133 ms | HARDWARE — pending |
+| render peak RSS estimate | 7.9 MB (release process `WorkingSet64`; host Windows, not Linux VmRSS) | HARDWARE — pending |
+
+Viewer command: `cargo run -- render --fixture tests/fixtures/render/wide_mixed.json --template wide.mixed --out docs/renders`
+wrote `docs/renders/wide.mixed_black.png` + `wide.mixed_red.png` (plus square/tall/error previews).

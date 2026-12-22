@@ -1,0 +1,18 @@
+{
+  "arch": "x86_64",
+  "template": "tall.absolute",
+  "width": 80,
+  "height": 128,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:tall.absolute",
+  "model_fnv1a_64": "a827751cc691c0e9",
+  "content_hash": "6fe198cde52e923b",
+  "warnings": [
+    "StripDropped"
+  ],
+  "plane_files": [
+    "tall.absolute_80x128_black_black.bin"
+  ]
+}

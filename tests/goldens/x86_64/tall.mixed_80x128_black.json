@@ -1,0 +1,18 @@
+{
+  "arch": "x86_64",
+  "template": "tall.mixed",
+  "width": 80,
+  "height": 128,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:tall.mixed",
+  "model_fnv1a_64": "14a76616198ef2cd",
+  "content_hash": "302dabe756ef229e",
+  "warnings": [
+    "StripDropped"
+  ],
+  "plane_files": [
+    "tall.mixed_80x128_black_black.bin"
+  ]
+}

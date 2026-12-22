@@ -1,0 +1,16 @@
+{
+  "arch": "x86_64",
+  "template": "square.absolute",
+  "width": 400,
+  "height": 300,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:square.absolute",
+  "model_fnv1a_64": "e32981578aca11da",
+  "content_hash": "bf33889903809005",
+  "warnings": [],
+  "plane_files": [
+    "square.absolute_400x300_black_black.bin"
+  ]
+}

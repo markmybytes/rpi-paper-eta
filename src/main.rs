@@ -3,6 +3,7 @@
 
 use clap::{Parser, Subcommand};
 use paper_eta::contracts::eta::{Eta, Transport};
+use paper_eta::contracts::model::RenderModel;
 use paper_eta::provider::processors::ctb::process_ctb;
 use paper_eta::provider::processors::gmb::process_gmb;
 use paper_eta::provider::processors::kmb::process_kmb;
@@ -12,6 +13,7 @@ use paper_eta::provider::processors::mtr_heavy::process_mtr_heavy;
 use paper_eta::provider::processors::mtr_lrt::process_mtr_lrt;
 use paper_eta::provider::processors::nlb::process_nlb;
 use paper_eta::provider::processors::{Direction, EtaQuery, ProcessorError};
+use paper_eta::render::{PanelGeometry, render as render_frame, templates};
 use serde_json::Value;
 use std::path::Path;
 
@@ -48,6 +50,21 @@ enum Command {
         #[arg(long)]
         fixture: Option<std::path::PathBuf>,
     },
+    /// Offline render viewer: `RenderModel` fixture -> 1-bit PNG previews per channel (T2.4).
+    Render {
+        /// `RenderModel` fixture JSON.
+        #[arg(long)]
+        fixture: std::path::PathBuf,
+        /// Template id: wide.mixed, square.relative, tall.absolute, error, ...
+        #[arg(long)]
+        template: String,
+        /// Output directory for `<template>_<channel>.png` files.
+        #[arg(long)]
+        out: std::path::PathBuf,
+        /// Panel rotation: 0 | 90 | 180 | 270 (default 0).
+        #[arg(long)]
+        rotation: Option<u16>,
+    },
 }
 
 fn main() {
@@ -80,6 +97,17 @@ fn main() {
                 fixture.as_deref(),
             ) {
                 eprintln!("eta: {e}");
+                std::process::exit(1);
+            }
+        }
+        Command::Render {
+            fixture,
+            template,
+            out,
+            rotation,
+        } => {
+            if let Err(e) = render_cmd(&fixture, &template, &out, rotation.unwrap_or(0)) {
+                eprintln!("render: {e}");
                 std::process::exit(1);
             }
         }
@@ -335,4 +363,81 @@ fn print_row(route: &str, row: &Eta) {
         |e| format!("{} / {}", e.labels().0, e.labels().1),
     );
     println!("{route} | {time} | {flags} | extras={extras} | error={error}");
+}
+
+/// T2.4 offline viewer: render one fixture through one template and write one
+/// 1-bit PNG per emitted channel (`<out>/<template>_<channel>.png`).
+fn render_cmd(fixture: &Path, template_id: &str, out: &Path, rotation: u16) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(fixture).map_err(|e| format!("{}: {e}", fixture.display()))?;
+    let model: RenderModel =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", fixture.display()))?;
+    let template = templates::canonical()
+        .into_iter()
+        .chain(std::iter::once(templates::error_template()))
+        .find(|t| t.id == template_id)
+        .ok_or_else(|| format!("unknown template '{template_id}'"))?;
+    let class = template
+        .id
+        .split_once('.')
+        .map_or(template.id, |(class, _)| class);
+    let (width, height) = match class {
+        "wide" => (480u16, 280u16),
+        "tall" => (80, 128),
+        // Square seed panel and the classless full-screen error template.
+        _ => (400, 300),
+    };
+    let panel = PanelGeometry {
+        width,
+        height,
+        rotation,
+        channels: template.channels.to_vec(),
+    };
+    let started = std::time::Instant::now();
+    let output = render_frame(&model, &template, panel).map_err(|e| e.to_string())?;
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let frame = &output.frame;
+    let mut written = Vec::new();
+    for channel in frame.channels() {
+        let bits = frame.packed(channel).map_err(|e| e.to_string())?;
+        let path = out.join(format!("{}_{channel}.png", template.id));
+        write_plane_png(&path, frame.width(), frame.height(), bits)?;
+        written.push((channel, bits.len(), path));
+    }
+    println!(
+        "template={} panel={}x{} rotation={rotation} render_ms={elapsed_ms:.3}",
+        template.id,
+        frame.width(),
+        frame.height()
+    );
+    for (channel, bytes, path) in written {
+        println!("{channel}: {bytes} bytes -> {}", path.display());
+    }
+    for warning in &output.warnings {
+        println!("warning: {warning}");
+    }
+    Ok(())
+}
+
+/// Write one packed MSB-first plane as a 1-bit grayscale PNG. Plane bits are
+/// 1 = ink, PNG 1-bit grayscale is 0 = black / 1 = white, so invert each byte
+/// (pad bits invert from 0 to 1 = white, which is what the margin should be).
+fn write_plane_png(path: &Path, width: u16, height: u16, bits: &[u8]) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        u32::from(width),
+        u32::from(height),
+    );
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::One);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let inverted: Vec<u8> = bits.iter().map(|b| !b).collect();
+    writer
+        .write_image_data(&inverted)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(())
 }
