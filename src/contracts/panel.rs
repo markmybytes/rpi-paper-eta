@@ -5,10 +5,16 @@
 //! | driver        | geometry  | channels | partial | verdict                |
 //! |---------------|-----------|----------|---------|------------------------|
 //! | epd1in54      | 200x200   | black    | no      | data (SSD16xx-class)   |
-//! | `epd1in54_V2`   | 200x200   | black    | yes     | data (WF tables)       |
+//! | `epd1in54_V2`   | 200x200   | black    | yes     | data (WF tables);      |
+//! |               |           |          |         | needs prev frame —     |
+//! |               |           |          |         | corrected post-freeze   |
+//! |               |           |          |         | 2026-12-22 (rework note |
+//! |               |           |          |         | below, M3 T3.1)         |
 //! | epd3in7       | 480x280   | black    | no*     | **hook** (mode regs +  |
-//! |               |           |          |         | 4-gray LUTs, partial   |
-//! |               |           |          |         | RAM windows)           |
+//! |               |           |          |         | 4-gray LUTs; v1 partial |
+//! |               |           |          |         | is implemented but      |
+//! |               |           |          |         | advertised only after   |
+//! |               |           |          |         | hardware verification)  |
 //! | epd1in02      | 80x128    | black    | yes     | **hook** (Pervasive-   |
 //! |               |           |          |         | style waveform quirks, |
 //! |               |           |          |         | full/partial LUT regs) |
