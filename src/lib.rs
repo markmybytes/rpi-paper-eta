@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod contracts;
+pub mod daemon;
 pub mod display;
 pub mod fonts;
 pub mod health;
@@ -15,3 +16,4 @@ pub mod provider;
 pub mod render;
 pub mod scheduler;
 pub mod storage;
+pub mod web;
