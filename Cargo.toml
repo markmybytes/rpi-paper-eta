@@ -32,5 +32,8 @@ swash = { version = "=0.2.11", default-features = false, features = ["std", "sca
 unicode-linebreak = "=0.1.5"
 png = "0.17"
 
+# Async runtime for the daemon's four long-lived tasks + display actor (M3).
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
+
 [dev-dependencies]
 proptest = "1"
