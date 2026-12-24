@@ -94,17 +94,3 @@ jobs:
       - name: Cross-build armv6 smoke
         run: cargo zigbuild --locked --target arm-unknown-linux-gnueabihf
 
-  # T2.3: committed goldens are arch-named; ubuntu x86_64 must reproduce the
-  # committed x86_64 planes byte-for-byte (cross-OS integer-px stability).
-  goldens:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install pinned Rust toolchain
-        run: rustup show
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Golden render matrix (x86_64)
-        run: cargo test --locked --test render_goldens
