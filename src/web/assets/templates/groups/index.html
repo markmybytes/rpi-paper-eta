@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "layout/base.html" %}
 {% block title %}{{ t["groups-title"] }}{% endblock %}
 {% block content %}
 <header class="pagehead">
@@ -6,29 +6,9 @@
 </header>
 <p class="hint">{{ t["new-group-help"] }}</p>
 
-{% if groups %}
-<table>
-  <thead>
-    <tr><th>{{ t["group-name"] }}</th><th class="num">{{ t["bookmark-count"] }}</th><th class="num">{{ t["schedules-count"] }}</th><th class="num">{{ t["actions"] }}</th></tr>
-  </thead>
-  <tbody>
-    {% for g in groups %}
-    <tr>
-      <td class="strong">{{ g.name }}</td>
-      <td class="num mono">{{ g.bookmark_count }}</td>
-      <td class="num mono">{{ g.schedule_count }}</td>
-      <td class="rowacts">
-        <form method="post" action="/groups/delete" data-confirm><input type="hidden" name="id" value="{{ g.id }}"><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
-      </td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<p class="empty">{{ t["groups-empty"] }}</p>
-{% endif %}
+<div id="groups">{% include "groups/_list.html" %}</div>
 
-<form method="post" action="/groups/save" class="form inline">
+<form method="post" action="/groups/save" class="form inline" id="group-form" data-on:submit="@post('/groups/save', {contentType: 'form'})">
   <input type="hidden" name="id" value="{{ form.id }}">
   <p class="field">
     <label for="g-name">{{ t["group-name"] }}</label>

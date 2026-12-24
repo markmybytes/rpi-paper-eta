@@ -1,0 +1,8 @@
+<tr id="g-{{ g.id }}">
+  <td class="strong">{{ g.name }}</td>
+  <td class="num mono">{{ g.bookmark_count }}</td>
+  <td class="num mono">{{ g.schedule_count }}</td>
+  <td class="rowacts">
+    <form method="post" action="/groups/delete" data-on:submit="@post('/groups/delete', {contentType: 'form'})"><input type="hidden" name="id" value="{{ g.id }}"><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
+  </td>
+</tr>

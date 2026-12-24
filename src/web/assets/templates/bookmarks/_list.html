@@ -1,0 +1,29 @@
+{% if total == 0 %}
+<p class="empty">{{ t["bookmark-empty"] }}</p>
+{% endif %}
+{% for group in groups %}
+<section class="block">
+  <div class="blockhead">
+    <h2>{% if group.name %}{{ group.name }}{% else %}{{ t["unassigned"] }}{% endif %}</h2>
+    <a class="act small" href="/bookmarks/new">{{ t["new-bookmark"] }}</a>
+  </div>
+  {% if group.bookmarks %}
+  <table>
+    <thead>
+      <tr>
+        <th>{{ t["transport"] }}</th><th>{{ t["route"] }}</th><th>{{ t["direction"] }}</th>
+        <th>{{ t["service-type"] }}</th><th>{{ t["stop"] }}</th><th>{{ t["eta-locale"] }}</th>
+        <th>{{ t["enabled"] }}</th><th class="num">{{ t["actions"] }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in group.bookmarks %}
+      {% with first=loop.first, last=loop.last %}{% include "bookmarks/_row.html" %}{% endwith %}
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ t["no-record"] }}</p>
+  {% endif %}
+</section>
+{% endfor %}

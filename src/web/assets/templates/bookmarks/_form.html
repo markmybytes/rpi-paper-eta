@@ -1,13 +1,4 @@
-{% extends "base.html" %}
-{% block title %}{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-bookmark"] }}{% endif %}{% endblock %}
-{% block content %}
-<header class="pagehead">
-  <h1>{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-bookmark"] }}{% endif %}</h1>
-  <a class="act" href="/bookmarks">{{ t["cancel"] }}</a>
-</header>
-<p class="hint">{{ t["new-bookmark-help"] }}</p>
-
-<form method="post" action="/bookmarks/save" class="form">
+<form method="post" action="/bookmarks/save" class="form" id="bookmark-form" data-on:submit="@post('/bookmarks/save', {contentType: 'form'})">
   <input type="hidden" name="id" value="{{ form.id }}">
   <p class="field">
     <label for="f-group">{{ t["bookmark-group"] }}</label>
@@ -57,4 +48,3 @@
     <button type="submit">{{ t["save"] }}</button>
   </p>
 </form>
-{% endblock %}

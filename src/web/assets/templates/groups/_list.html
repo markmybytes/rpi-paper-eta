@@ -1,0 +1,14 @@
+{% if groups %}
+<table>
+  <thead>
+    <tr><th>{{ t["group-name"] }}</th><th class="num">{{ t["bookmark-count"] }}</th><th class="num">{{ t["schedules-count"] }}</th><th class="num">{{ t["actions"] }}</th></tr>
+  </thead>
+  <tbody>
+    {% for g in groups %}
+    {% include "groups/_row.html" %}
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{{ t["groups-empty"] }}</p>
+{% endif %}
