@@ -90,7 +90,9 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/paper-eta-*
+          files: |
+            dist/paper-eta-*
+            scripts/install.sh
           fail_on_unmatched_files: true
           generate_release_notes: true
 

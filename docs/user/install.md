@@ -41,8 +41,7 @@ enabled; reboot if the panel is silent on first render.)
 From the Pi:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/markmybytes/rpi-paper-eta/main/scripts/install.sh -o install.sh
-sudo bash install.sh
+curl -fsSL https://raw.githubusercontent.com/markmybytes/rpi-paper-eta/main/scripts/install.sh -o install.sh && sudo bash install.sh
 ```
 
 Or from a repo checkout: `sudo bash scripts/install.sh`.
@@ -53,9 +52,11 @@ The installer:
    `armv7l` → `armv7-unknown-linux-gnueabihf`, `aarch64` →
    `aarch64-unknown-linux-gnu`). Override with `--target <triple>`.
 2. Downloads `paper-eta-<target>` from the latest GitHub release, checks its
-   size and `file` output (ELF ARM executable), and installs it to
-   `/opt/paper-eta/paper-eta` (root:root, 0755).
-   To install a local binary instead: `sudo bash install.sh --bin ./paper-eta`.
+   size and ELF header, and installs it to `/opt/paper-eta/paper-eta`
+   (root:root, 0755). If no release has been published yet, the download
+   reports HTTP 404 with `no release published yet; build from source or wait
+   for v2.0.0`. To install a locally built binary instead (no download):
+   `sudo bash install.sh --bin ./paper-eta`. The `--bin` path needs no network.
 3. On **first run only** (no `/etc/paper-eta/config.toml` yet), asks a few
    questions and writes `/etc/paper-eta/config.toml`:
 
@@ -63,7 +64,7 @@ The installer:
    |---|---|---|
    | Panel id | `epd3in7` | one of the five ids; one-line description printed |
    | Rotation | `0` | `0`, `90`, `180`, `270` |
-   | Web bind address | `0.0.0.0` | LAN access, no auth (same as v1) |
+   | Web bind address | `0.0.0.0` | LAN access, no auth |
    | Web port | `8192` | |
    | UI locale | `en` | `en` or `zh_Hant_HK` |
    | ETA locale | `zh_Hant_HK` | `en` or `zh_Hant_HK` |
@@ -89,14 +90,12 @@ The installer:
    Add a bookmark, a schedule, and trigger a manual refresh.
 
 The whole sequence from step 1 to a booted service is the ≤ 5-minute budget
-(plan T5.3 dogfood step 1).
+(dogfood step 1 in [../HARDWARE_HANDOVER.md](../HARDWARE_HANDOVER.md)).
 
-## Upgrading
+## Re-running the installer
 
-Re-run the installer with a newer release — an existing
-`/etc/paper-eta/config.toml` is kept untouched. If you are coming from the
-Python v1 app, read [../UPGRADE.md](../UPGRADE.md) first: v2 is a **clean
-cut** with no v1 data import.
+Re-run the installer with a newer release (or a new `--bin` binary) — an
+existing `/etc/paper-eta/config.toml` is kept untouched.
 
 ## Troubleshooting
 

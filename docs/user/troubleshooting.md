@@ -28,7 +28,8 @@ not on the first cron match. This is expected behavior, not a fault.
 - A full-screen error appears only when nothing was ever fetched since
   startup, or past the 3× grace. Recovery is automatic on the next
   successful fetch.
-- Details and retry/minimum-interval rules: [../provider-health.md](../provider-health.md).
+- Retry/backoff and minimum-interval rules are enforced per provider in the
+  provider pipeline.
 
 ## Panel not detected / wrong panel
 

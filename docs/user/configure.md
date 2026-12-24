@@ -53,9 +53,8 @@ bind_address = "0.0.0.0"
 port = 8192
 ```
 
-There is no web authentication (LAN assumption, same as v1). Bind
-`127.0.0.1` if you only ever use the panel. `/healthz` is served on the same
-port.
+There is no web authentication (LAN assumption). Bind `127.0.0.1` if you only
+ever use the panel. `/healthz` is served on the same port.
 
 ## `[panel]`
 
@@ -100,8 +99,7 @@ kmb = 120
 
 Per-provider TTL overrides keyed by lowercase provider name (`kmb`, `ctb`,
 `nlb`, `gmb`, `mtr`, `lrt`, `mtrbus`, `mardep`). Overrides can raise TTLs
-but never go below the provider's minimum fetch interval (see
-[../provider-health.md](../provider-health.md)).
+but never go below the provider's minimum fetch interval.
 
 ## `[log]`
 

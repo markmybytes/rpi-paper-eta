@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# paper-eta installer (plan T5.1, spec §12) — runs ON the Raspberry Pi.
+# paper-eta installer — runs ON the Raspberry Pi.
 # Usage: sudo bash scripts/install.sh [--target <triple>] [--bin <path>]
 #   --target  release artifact triple (default: detected from uname -m)
 #   --bin     install this local binary instead of downloading a release
@@ -68,13 +68,11 @@ case "$TARGET" in
     ;;
 esac
 
-# apt deps (if any): only what this script itself needs on a fresh OS Lite.
+# apt deps only for the release download path; --bin must work offline.
 need=()
-if [[ -z "$LOCAL_BIN" ]] && ! command -v curl >/dev/null 2>&1; then
-  need+=(curl ca-certificates)
-fi
-if ! command -v file >/dev/null 2>&1; then
-  need+=(file)
+if [[ -z "$LOCAL_BIN" ]]; then
+  command -v curl >/dev/null 2>&1 || need+=(curl ca-certificates)
+  command -v file >/dev/null 2>&1 || need+=(file)
 fi
 if (( ${#need[@]} )); then
   apt-get update -qq
@@ -90,7 +88,19 @@ if [[ -n "$LOCAL_BIN" ]]; then
 else
   url="https://github.com/${REPO}/releases/latest/download/paper-eta-${TARGET}"
   echo "Downloading ${url}"
-  curl -fL --retry 3 -o "${tmp}/paper-eta" "$url"
+  status="$(curl -sSL --retry 3 -o "${tmp}/paper-eta" -w '%{http_code}' "$url")" || {
+    echo "install.sh: download failed: ${url}" >&2
+    exit 1
+  }
+  if [[ "$status" == "404" ]]; then
+    echo "install.sh: no release published yet; build from source or wait for v2.0.0" >&2
+    echo "  (${url} returned HTTP 404)" >&2
+    exit 1
+  fi
+  if [[ "$status" != 2?? ]]; then
+    echo "install.sh: download failed (HTTP ${status}): ${url}" >&2
+    exit 1
+  fi
   src="${tmp}/paper-eta"
 fi
 
@@ -99,20 +109,29 @@ if [[ "$size" -lt 100000 ]]; then
   echo "install.sh: artifact is suspiciously small (${size} bytes)" >&2
   exit 1
 fi
-desc="$(file -b "$src")"
-echo "Binary: ${desc} (${size} bytes)"
-if [[ "$desc" != *ELF* ]]; then
-  echo "install.sh: not an ELF executable: ${desc}" >&2
-  exit 1
+if command -v file >/dev/null 2>&1; then
+  desc="$(file -b "$src")"
+  if [[ "$desc" != *ELF* ]]; then
+    echo "install.sh: not an ELF executable: ${desc}" >&2
+    exit 1
+  fi
+  case "$TARGET" in
+    arm*|aarch64*)
+      if [[ "$desc" != *ARM* ]]; then
+        echo "install.sh: expected an ARM ELF for ${TARGET}, got: ${desc}" >&2
+        exit 1
+      fi
+      ;;
+  esac
+else
+  magic="$(od -An -tx1 -N4 "$src" | tr -d ' \n')"
+  if [[ "$magic" != "7f454c46" ]]; then
+    echo "install.sh: not an ELF executable (magic ${magic:-none})" >&2
+    exit 1
+  fi
+  desc="ELF executable"
 fi
-case "$TARGET" in
-  arm*|aarch64*)
-    if [[ "$desc" != *ARM* ]]; then
-      echo "install.sh: expected an ARM ELF for ${TARGET}, got: ${desc}" >&2
-      exit 1
-    fi
-    ;;
-esac
+echo "Binary: ${desc} (${size} bytes)"
 
 install -d -o root -g root -m 0755 "$INSTALL_DIR"
 install -o root -g root -m 0755 "$src" "$BIN_PATH"
@@ -135,7 +154,7 @@ else
   echo "Panels ([panel] id):"
   echo "  epd1in02      1.02in 80x128   black only, partial refresh (smallest)"
   echo "  epd1in54      1.54in 200x200  black only, full refresh only"
-  echo "  epd1in54_V2   1.54in 200x200  black only, partial refresh (v2 module)"
+  echo "  epd1in54_V2   1.54in 200x200  black only, partial refresh (V2 module)"
   echo "  epd3in7       3.7in 480x280   black only, full refresh only (wide)"
   echo "  epd4in2b_V2   4.2in 400x300   black + red, full refresh only"
   if [[ -r /dev/tty ]]; then

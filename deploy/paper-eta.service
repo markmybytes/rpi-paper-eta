@@ -14,9 +14,6 @@ RestartSec=10
 # pinger (src/daemon.rs SystemdWatchdog); 5min covers the worst-case
 # render+fetch tick with margin.
 WatchdogSec=300
-# WatchdogSec omitted: the daemon does not sd_notify yet (src/daemon.rs is an
-# M4 stub). Add WatchdogSec=300 once sd_notify + the /healthz HTTP route land.
-# shortcut: no systemd watchdog until daemon sd_notify lands, before v2.0.0 release
 
 [Install]
 WantedBy=multi-user.target
