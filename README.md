@@ -55,7 +55,7 @@ parses 5-field cron expressions, drives fetch → render → mailbox on each tic
 and stays idle until the wall clock is sane on RTC-less boards. The **provider
 pipeline** fetches upstream ETAs with bounded retry/backoff and validated-swap
 reference caches, then normalizes them into the shared `Eta` row model. The
-**web UI** (axum, server-rendered templates, small vanilla JS islands) sends
+**web UI** (axum, server-rendered templates, Datastar 1.0.5 vendored by the binary, Tailwind 4.3.5 + DaisyUI 5.8.3) sends
 commands to the display actor and reads state from **SQLite** storage.
 Configuration is one `config.toml`; bookmarks, schedules, and refresh history
 live in SQLite under `storage_dir`.

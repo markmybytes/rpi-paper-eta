@@ -113,7 +113,9 @@ rotation = "daily"    # e.g. daily, hourly
 
 The management interface is served at `http://<pi-address>:8192/`. It is
 bilingual — labels shown below in English first, with 中文（繁體）where it
-helps — and core flows work with JavaScript disabled.
+helps — and needs a modern browser with JavaScript enabled (Datastar). The Pi
+serves its own script, so the browser needs no internet access for the UI
+itself.
 
 - **Status (狀態)**: last render result, panel type, data age, stale badge,
   provider health (healthy / degraded / down), scheduler liveness.
