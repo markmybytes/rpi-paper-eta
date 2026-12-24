@@ -4,6 +4,7 @@ version = "2.0.0-dev"
 edition = "2024"
 rust-version = "1.100"
 description = "Raspberry Pi e-paper HK transit ETA display daemon"
+license = "AGPL-3.0-only"
 
 [lints]
 rust.unsafe_code = "forbid"
