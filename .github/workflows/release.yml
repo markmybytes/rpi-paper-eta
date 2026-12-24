@@ -13,8 +13,29 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
+  css:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm ci
+
+      - run: npx tailwindcss -i src/web/assets/css/input.css -o app.css --minify
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-css
+          path: app.css
+          if-no-files-found: error
+
   build:
-    needs: checks
+    needs: [checks, css]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -30,6 +51,11 @@ jobs:
             kind: zig
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-css
+          path: src/web/assets/
 
       - name: Install pinned Rust toolchain and target
         run: |
@@ -58,6 +84,10 @@ jobs:
       - name: Build cross
         if: matrix.kind == 'zig'
         run: cargo zigbuild --release --locked --target ${{ matrix.target }}
+
+      - name: Test release template CSS
+        if: matrix.kind == 'native'
+        run: cargo test --release --locked web::templates
 
       - name: Stage binary
         run: |

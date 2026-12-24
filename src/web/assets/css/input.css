@@ -1,0 +1,47 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: false;
+}
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+/* Keep .btn in embedded CSS even when no template references it yet. */
+@source inline("btn");
+
+@plugin "daisyui/theme" {
+  name: "paper";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #fbfaf6;
+  --color-base-200: #f1efe8;
+  --color-base-300: #d9d4c7;
+  --color-base-content: #1c1a15;
+
+  --color-primary: #c22a1e;
+  --color-primary-content: #fbfaf6;
+  --color-secondary: #1c1a15;
+  --color-secondary-content: #fbfaf6;
+  --color-accent: #c22a1e;
+  --color-accent-content: #fbfaf6;
+  --color-neutral: #1c1a15;
+  --color-neutral-content: #f1efe8;
+
+  --color-info: #1c1a15;
+  --color-info-content: #fbfaf6;
+  --color-success: #1c1a15;
+  --color-success-content: #fbfaf6;
+  --color-warning: #1c1a15;
+  --color-warning-content: #fbfaf6;
+  --color-error: #c22a1e;
+  --color-error-content: #fbfaf6;
+
+  --radius-selector: 0.125rem;
+  --radius-field: 0.125rem;
+  --radius-box: 0.125rem;
+  --border: 1px;
+  --depth: 0;
+}

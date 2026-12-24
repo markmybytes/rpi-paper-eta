@@ -1,0 +1,9 @@
+{
+  "name": "rpi-paper-eta",
+  "private": true,
+  "devDependencies": {
+    "tailwindcss": "4.3.5",
+    "@tailwindcss/cli": "4.3.5",
+    "daisyui": "5.8.3"
+  }
+}
