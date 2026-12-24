@@ -1196,8 +1196,23 @@ mod tests {
             .unwrap();
         assert!(response.starts_with("HTTP/1.1 303"), "{response}");
         assert!(response.contains("refresh-queued"), "{response}");
+        // Wait on all three effects of the manual refresh together. The scheduler's
+        // earlier tick can satisfy the dump/ping conditions alone, so the log row
+        // (this refresh's layout) is the condition that proves the refresh ran.
         wait_until(|| {
-            std::fs::read(&dump).is_ok_and(|bytes| bytes != first_bytes)
+            let log_is_ours = rusqlite::Connection::open(&db_path)
+                .ok()
+                .and_then(|conn| {
+                    conn.query_row(
+                        "SELECT layout FROM refresh_logs ORDER BY id DESC LIMIT 1",
+                        [],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok()
+                })
+                .is_some_and(|layout| layout == "wide.relative");
+            log_is_ours
+                && std::fs::read(&dump).is_ok_and(|bytes| bytes != first_bytes)
                 && handle.watchdog_pings() > baseline_pings
         })
         .await;
