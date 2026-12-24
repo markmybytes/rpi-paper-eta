@@ -45,6 +45,12 @@ jobs:
             exit 1
           fi
 
+      - name: License policy (deny.toml allow-list)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check licenses
+
   # M1 exit criterion: provider tests must pass with the network disabled
   # at the runner level — replay fixtures are the only data source.
   network-quarantine:

@@ -91,4 +91,4 @@ is pending on-device verification.
 
 ## License
 
-GNU General Public License v2 — see [LICENSE](LICENSE).
+GNU Affero General Public License v3.0 only — see [LICENSE](LICENSE).

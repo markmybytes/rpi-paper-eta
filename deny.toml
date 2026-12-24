@@ -1,0 +1,25 @@
+# cargo-deny policy: license allow-list only. Dependency bans live in ci.yml's
+# gate grep; advisories are Dependabot's job.
+
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+# AGPL-3.0-only: this project. MPL-2.0: lightningcss stack (file-level copyleft,
+# GPL-3.0/AGPL-3.0 compatible). CDLA-Permissive-2.0: webpki-roots (TLS CA data).
+# The rest are permissive crate licenses.
+allow = [
+    "AGPL-3.0-only",
+    "MPL-2.0",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "Zlib",
+    "0BSD",
+]
