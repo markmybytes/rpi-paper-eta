@@ -82,6 +82,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # scripts/install.sh is published as a release asset, so the publish job needs the repo.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -97,7 +100,7 @@ jobs:
           generate_release_notes: true
 
   # Weekly audit; reports only, never a dependency of build/publish.
-  # Requires a deny.toml at repo root for cargo-deny (orchestrator-owned; not created here).
+  # Uses the deny.toml at repo root for cargo-deny.
   audit:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
