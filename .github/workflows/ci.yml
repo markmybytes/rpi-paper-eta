@@ -62,11 +62,14 @@ jobs:
       - name: Build all tests (network still up)
         run: cargo test --locked --no-run
 
-      - name: Disable network at the interface level
-        run: sudo ip link set eth0 down
-
+      # Run the suite inside an empty network namespace. Do NOT take the host
+      # interface down: that cuts the runner's own connection to GitHub and the
+      # job hangs until its timeout. Loopback stays up for the web route tests.
+      # --offline makes cargo itself refuse any registry access.
       - name: Run tests with no network
-        run: cargo test --locked
+        run: |
+          sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_HOME=$CARGO_HOME" "RUSTUP_HOME=$RUSTUP_HOME" \
+            unshare --net sh -c 'ip link set lo up && cargo test --locked --offline'
 
   cross-build-smoke:
     runs-on: ubuntu-latest

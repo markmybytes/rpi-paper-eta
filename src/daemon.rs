@@ -465,8 +465,8 @@ async fn wait_for_shutdown_signal() {
         use tokio::signal::unix::{SignalKind, signal};
         let mut term = signal(SignalKind::terminate()).ok();
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = async {
+            () = tokio::signal::ctrl_c() => {}
+            () = async {
                 if let Some(ref mut term) = term {
                     term.recv().await;
                 } else {
