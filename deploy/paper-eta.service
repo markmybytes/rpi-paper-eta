@@ -1,0 +1,19 @@
+[Unit]
+Description=paper-eta — Hong Kong transit e-paper ETA display daemon
+Documentation=https://github.com/markmybytes/rpi-paper-eta
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/paper-eta/paper-eta service --config /etc/paper-eta/config.toml
+Environment=PAPER_ETA_CONFIG=/etc/paper-eta/config.toml
+Restart=on-failure
+RestartSec=10
+# The daemon sd_notifies WATCHDOG=1 after each tick + a WATCHDOG_USEC/2
+# pinger (src/daemon.rs SystemdWatchdog); 5min covers the worst-case
+# render+fetch tick with margin.
+WatchdogSec=300
+
+[Install]
+WantedBy=multi-user.target

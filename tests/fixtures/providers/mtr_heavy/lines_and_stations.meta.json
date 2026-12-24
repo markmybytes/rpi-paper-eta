@@ -1,0 +1,10 @@
+{
+  "provider": "mtr_heavy",
+  "name": "lines_and_stations",
+  "method": "GET",
+  "upstream_url": "https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "MTR heavy rail lines and stations CSV (raw CSV body; not JSON)."
+}

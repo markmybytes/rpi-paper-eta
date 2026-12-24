@@ -1,0 +1,18 @@
+{
+  "arch": "x86_64",
+  "template": "error",
+  "width": 80,
+  "height": 128,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "tests/fixtures/render/wide_mixed.json",
+  "model_fnv1a_64": "b5cdbe0b5da98efc",
+  "content_hash": "39d48f2af41fe62e",
+  "warnings": [
+    "LayoutOverflow(axis=x,overhang_px=112)"
+  ],
+  "plane_files": [
+    "error_80x128_black_black.bin"
+  ]
+}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-schedule"] }}{% endif %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-schedule"] }}{% endif %}</h1>
+  <a class="act" href="/schedules">{{ t["cancel"] }}</a>
+</header>
+
+<form method="post" action="/schedules/save" class="form" id="schedule-form" data-preview-url="/cron/preview">
+  <input type="hidden" name="id" value="{{ form.id }}">
+  <p class="field">
+    <label for="s-name">{{ t["schedule-name"] }}</label>
+    <input id="s-name" name="name" value="{{ form.name }}">
+    <span class="hint">{{ t["schedule-name-hint"] }}</span>
+  </p>
+  <p class="field">
+    <label for="s-group">{{ t["bookmark-group"] }}</label>
+    <select id="s-group" name="group_id">
+      {% for opt in group_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+  </p>
+
+  <fieldset class="picker">
+    <legend>{{ t["cron-mode"] }}</legend>
+    <p class="field">
+      <label for="s-mode">{{ t["cron-mode"] }}</label>
+      <select id="s-mode" name="mode" data-mode-select>
+        {% for opt in mode_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+      </select>
+    </p>
+    <div class="modefields" data-mode="minutes">
+      <label for="s-every">{{ t["every-n"] }}</label>
+      <input id="s-every" type="number" name="every_n" min="1" max="59" value="{{ form.every_n }}">
+      <span>{{ t["minutes-unit"] }}</span>
+      {% if errors.every_n %}<span class="field-error">{{ errors.every_n }}</span>{% endif %}
+    </div>
+    <div class="modefields" data-mode="hourly">
+      <label for="s-at-minute">{{ t["at-minute"] }}</label>
+      <input id="s-at-minute" type="number" name="at_minute" min="0" max="59" value="{{ form.at_minute }}">
+      {% if errors.at_minute %}<span class="field-error">{{ errors.at_minute }}</span>{% endif %}
+    </div>
+    <div class="modefields" data-mode="daily">
+      <label for="s-hour">{{ t["daily-at"] }}</label>
+      <input id="s-hour" type="number" name="hour" min="0" max="23" value="{{ form.hour }}"> :
+      <input type="number" name="minute" min="0" max="59" value="{{ form.minute }}">
+      {% if errors.time %}<span class="field-error">{{ errors.time }}</span>{% endif %}
+    </div>
+    <div class="modefields" data-mode="weekdays">
+      <label>{{ t["daily-at"] }}</label>
+      <input type="number" name="hour" min="0" max="23" value="{{ form.hour }}"> :
+      <input type="number" name="minute" min="0" max="59" value="{{ form.minute }}">
+      <span class="daychecks">
+        {% for day in days %}
+        <label class="check"><input type="checkbox" name="weekday" value="{{ day.value }}"{% if day.checked %} checked{% endif %}> {{ day.label }}</label>
+        {% endfor %}
+      </span>
+      {% if errors.time %}<span class="field-error">{{ errors.time }}</span>{% endif %}
+      {% if errors.weekdays %}<span class="field-error">{{ errors.weekdays }}</span>{% endif %}
+    </div>
+    <div class="modefields" data-mode="custom">
+      <input type="text" name="custom" value="{{ form.custom }}" class="mono wide" placeholder="*/5 * * * *">
+      <span class="hint">{{ t["custom-cron-hint"] }}</span>
+    </div>
+  </fieldset>
+
+  <p class="cronline">
+    <span class="label">{{ t["cron-line"] }}</span>
+    <output id="cron-line" class="mono">{{ cron_display }}</output>
+  </p>
+  <p class="cronnext" id="cron-next">{% if next_run %}{{ t["next-run"] }}: <span class="mono">{{ next_run }}</span>{% endif %}</p>
+  {% if errors.cron %}<p class="field-error">{{ errors.cron }}</p>{% endif %}
+
+  <p class="field">
+    <label for="s-format">{{ t["eta-format"] }}</label>
+    <select id="s-format" name="eta_format">
+      {% for opt in format_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    {% if errors.eta_format %}<span class="field-error">{{ errors.eta_format }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="s-layout">{{ t["layout"] }}</label>
+    <select id="s-layout" name="layout">
+      {% for opt in layout_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    {% if errors.layout %}<span class="field-error">{{ errors.layout }}</span>{% endif %}
+  </p>
+  <p class="field check">
+    <label><input type="checkbox" name="is_partial" value="1"{% if form.is_partial %} checked{% endif %}> {{ t["is-partial"] }}</label>
+  </p>
+  <p class="field">
+    <label for="s-cycle">{{ t["partial-cycle"] }}</label>
+    <input id="s-cycle" type="number" name="partial_cycle" min="0" max="9999" value="{{ form.partial_cycle }}">
+    <span>{{ t["partial-cycle-unit"] }}</span>
+    {% if errors.partial_cycle %}<span class="field-error">{{ errors.partial_cycle }}</span>{% endif %}
+  </p>
+  <p class="field check">
+    <label><input type="checkbox" name="enabled" value="1"{% if form.enabled %} checked{% endif %}> {{ t["enabled"] }}</label>
+  </p>
+  <p class="field submitrow"><button type="submit">{{ t["save"] }}</button></p>
+</form>
+{% endblock %}

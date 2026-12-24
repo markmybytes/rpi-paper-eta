@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ t["panel-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["panel-title"] }}</h1>
+</header>
+<p class="hint">{{ t["panel-help"] }}</p>
+
+<form method="post" action="/panel/save" class="form">
+  <p class="field">
+    <label for="p-id">{{ t["panel-model"] }}</label>
+    <select id="p-id" name="panel_id">
+      {% for opt in panel_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    {% if errors.panel_id %}<span class="field-error">{{ errors.panel_id }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="p-rotation">{{ t["rotation"] }}</label>
+    <select id="p-rotation" name="rotation">
+      {% for opt in rotation_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    <span class="hint">{{ t["rotation-help"] }}</span>
+    {% if errors.rotation %}<span class="field-error">{{ errors.rotation }}</span>{% endif %}
+  </p>
+  <p class="field check">
+    <label><input type="checkbox" name="dry_run" value="1"{% if dry_run %} checked{% endif %}> {{ t["dry-run"] }}</label>
+    <span class="hint">{{ t["dry-run-help"] }}</span>
+  </p>
+  <p class="field submitrow"><button type="submit">{{ t["save"] }}</button></p>
+</form>
+{% endblock %}

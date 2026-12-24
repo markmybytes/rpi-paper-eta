@@ -1,0 +1,13 @@
+{
+  "type": "Stop",
+  "version": "1.0",
+  "generated_timestamp": "2026-12-22T23:23:48+08:00",
+  "data": {
+    "stop": "18492910339410B1",
+    "name_en": "CHUK YUEN ESTATE BUS TERMINUS",
+    "name_tc": "竹園邨總站",
+    "name_sc": "竹园邨总站",
+    "lat": "22.345415",
+    "long": "114.192640"
+  }
+}

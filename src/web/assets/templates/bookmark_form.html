@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-bookmark"] }}{% endif %}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{% if editing %}{{ t["edit"] }}{% else %}{{ t["new-bookmark"] }}{% endif %}</h1>
+  <a class="act" href="/bookmarks">{{ t["cancel"] }}</a>
+</header>
+<p class="hint">{{ t["new-bookmark-help"] }}</p>
+
+<form method="post" action="/bookmarks/save" class="form">
+  <input type="hidden" name="id" value="{{ form.id }}">
+  <p class="field">
+    <label for="f-group">{{ t["bookmark-group"] }}</label>
+    <select id="f-group" name="group_id">
+      {% for opt in group_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+  </p>
+  <p class="field">
+    <label for="f-transport">{{ t["transport"] }}</label>
+    <select id="f-transport" name="transport">
+      {% for opt in transport_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    {% if errors.transport %}<span class="field-error">{{ errors.transport }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="f-route">{{ t["route"] }}</label>
+    <input id="f-route" name="route_no" value="{{ form.route_no }}" required>
+    {% if errors.route_no %}<span class="field-error">{{ errors.route_no }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="f-direction">{{ t["direction"] }}</label>
+    <select id="f-direction" name="direction">
+      {% for opt in direction_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+    {% if errors.direction %}<span class="field-error">{{ errors.direction }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="f-service">{{ t["service-type"] }}</label>
+    <input id="f-service" name="service_type" value="{{ form.service_type }}" placeholder="1">
+  </p>
+  <p class="field">
+    <label for="f-stop">{{ t["stop"] }}</label>
+    <input id="f-stop" name="stop_id" value="{{ form.stop_id }}" required>
+    <span class="hint">{{ t["stop-id-hint"] }}</span>
+    {% if errors.stop_id %}<span class="field-error">{{ errors.stop_id }}</span>{% endif %}
+  </p>
+  <p class="field">
+    <label for="f-locale">{{ t["eta-locale"] }}</label>
+    <select id="f-locale" name="locale">
+      {% for opt in locale_options %}<option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+    </select>
+  </p>
+  <p class="field check">
+    <label><input type="checkbox" name="enabled" value="1"{% if form.enabled %} checked{% endif %}> {{ t["enabled"] }}</label>
+  </p>
+  <p class="field submitrow">
+    <button type="submit">{{ t["save"] }}</button>
+  </p>
+</form>
+{% endblock %}

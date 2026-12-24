@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ t["nav-home"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["nav-home"] }}</h1>
+  <form method="post" action="/refresh">
+    <button type="submit">{{ t["refresh-all"] }}</button>
+  </form>
+</header>
+
+<section class="block">
+  <h2>{{ t["preview-title"] }}</h2>
+  {% if has_preview %}
+  <a href="/preview.png" class="preview-link"><img src="/preview.png" width="{{ preview_w }}" height="{{ preview_h }}" alt="{{ preview_alt }}"></a>
+  {% else %}
+  <p class="empty">{{ t["preview-empty"] }}</p>
+  {% endif %}
+</section>
+
+<section class="block">
+  <div class="blockhead">
+    <h2>{{ t["logs-title"] }}</h2>
+    <a href="/logs">{{ t["view-all"] }}</a>
+  </div>
+  {% if logs %}
+  <table>
+    <thead>
+      <tr><th>{{ t["log-time"] }}</th><th>{{ t["log-format"] }}</th><th>{{ t["log-layout"] }}</th><th>{{ t["log-partial"] }}</th><th>{{ t["log-error"] }}</th></tr>
+    </thead>
+    <tbody>
+      {% for row in logs %}
+      <tr{% if row.error_message %} class="is-error"{% endif %}>
+        <td class="mono">{{ row.time }}</td>
+        <td>{{ row.format_label }}</td>
+        <td class="mono">{{ row.layout }}</td>
+        <td>{{ row.partial_label }}</td>
+        <td class="mono">{{ row.error_message }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ t["logs-empty"] }}</p>
+  {% endif %}
+</section>
+{% endblock %}

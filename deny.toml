@@ -1,0 +1,26 @@
+# cargo-deny config — mirrors the CI grep ban (defense in depth: the grep in
+# ci.yml is the gate, this is the scheduled audit's machine-readable copy).
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[licenses]
+version = 2
+# Noto fonts are OFL; rust ecosystem is MIT/Apache-2.0/BSD/ISC/Unicode-3.0.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD"]
+
+[bans]
+deny = [
+    { name = "native-tls" },
+    { name = "openssl" },
+    { name = "openssl-sys" },
+]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

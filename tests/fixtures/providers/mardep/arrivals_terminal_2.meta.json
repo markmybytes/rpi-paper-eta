@@ -1,0 +1,10 @@
+{
+  "provider": "mardep",
+  "name": "arrivals_terminal_2",
+  "method": "GET",
+  "upstream_url": "https://crossboundaryferryservices.mardep.gov.hk/api/sd/?arrdep=1&terminal=2",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T14:02:38Z",
+  "note": "MarDep cross-boundary ferry arrivals, terminal 2 (HK-Macao Ferry Terminal), arrdep=1 arrivals."
+}

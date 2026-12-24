@@ -1,0 +1,16 @@
+{
+  "arch": "x86_64",
+  "template": "wide.mixed",
+  "width": 480,
+  "height": 280,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "tests/fixtures/render/wide_mixed.json",
+  "model_fnv1a_64": "b5cdbe0b5da98efc",
+  "content_hash": "503adfdecd37c295",
+  "warnings": [],
+  "plane_files": [
+    "wide.mixed_480x280_black_black.bin"
+  ]
+}

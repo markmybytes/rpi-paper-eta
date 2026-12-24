@@ -1,0 +1,16 @@
+{
+  "arch": "x86_64",
+  "template": "tall.relative",
+  "width": 80,
+  "height": 128,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:tall.relative",
+  "model_fnv1a_64": "16291f03a97acc6e",
+  "content_hash": "17c639622e78aed9",
+  "warnings": [],
+  "plane_files": [
+    "tall.relative_80x128_black_black.bin"
+  ]
+}

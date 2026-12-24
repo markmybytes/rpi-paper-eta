@@ -1,0 +1,5 @@
+PAPER-ETA-HTTP/1
+GET https://data.etabus.gov.hk/v1/transport/kmb/route/
+status 200
+
+{"type":"RouteList","version":"1.0","generated_timestamp":"2026-12-22T00:00:00+08:00","data":[{"route":"1","bound":"O","orig_en":"STAR FERRY","orig_tc":"尖沙咀碼頭","dest_en":"CHUK YUEN","dest_tc":"竹園邨","service_type":"1"}]}

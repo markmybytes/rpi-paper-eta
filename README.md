@@ -1,181 +1,94 @@
-<a id="readme-top"></a>
+# paper-eta
 
+A single Rust binary that renders live Hong Kong transit ETAs onto Waveshare
+e-paper panels on a Raspberry Pi. A bilingual (en / zh_Hant_HK) web UI on the
+LAN manages bookmarks, refresh schedules, and panel configuration — no config
+file editing for daily use. ETA data is realtime-only from data.gov.hk, covering
+KMB, CTB, NLB, GMB, MTR heavy rail, MTR LRT, MTR bus, and MarDep.
 
+## Hardware
 
-<!-- PROJECT SHIELDS -->
-<div align="center">
-  
-  [![Contributors][contributors-shield]][contributors-url]
-  [![Forks][forks-shield]][forks-url]
-  [![Stargazers][stars-shield]][stars-url]
-  [![Issues][issues-shield]][issues-url]
-  [![MIT License][license-shield]][license-url]
-  
-</div>
+- Raspberry Pi Zero W, Pi 3, Pi 4, or Pi 5 (armv6 / armv7 / aarch64).
+- One supported Waveshare SPI e-paper panel on the HAT header:
 
+| Config `[panel] id` | Model | Resolution | Colour |
+|---|---|---|---|
+| `epd1in02` | 1.02in | 80x128 | black |
+| `epd1in54` | 1.54in | 200x200 | black |
+| `epd1in54_V2` | 1.54in V2 | 200x200 | black |
+| `epd3in7` | 3.7in | 480x280 | black |
+| `epd4in2b_V2` | 4.2in V2 | 400x300 | black + red |
 
+## Install
 
-<!-- PROJECT LOGO -->
-<br />
-<div align="center">
-  <a href="https://github.com/SuperDumbTM/rpi-paper-eta">
-    <img src="https://github.com/user-attachments/assets/89d2baf0-205e-4ee8-8d28-2b2743ec5fb1" alt="Logo" width="80" height="80">
-  </a>
+Flash Raspberry Pi OS Lite, enable SPI, then run the installer on the Pi:
 
-  <h3 align="center">rpi-paper-eta</h3>
+```sh
+curl -fsSL https://raw.githubusercontent.com/markmybytes/rpi-paper-eta/main/scripts/install.sh -o install.sh && sudo bash install.sh
+```
 
-  <p align="center">
-    Display ETAs with Raspberry Pi and E-paper with a comprehensive web management interface.
-    <br />
-    <br />
-    <a href="https://github.com/SuperDumbTM/rpi-paper-eta/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
-    ·
-    <a href="https://github.com/SuperDumbTM/rpi-paper-eta/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
-  </p>
-</div>
+From a checkout of this repository:
 
+```sh
+sudo bash scripts/install.sh
+```
 
+The installer asks for panel, rotation, web bind/port, locales, and storage
+directory on first run, then installs the binary, writes
+`/etc/paper-eta/config.toml`, and enables the systemd service. Full steps,
+including installing a locally built binary with `--bin <path>`:
+[docs/user/install.md](docs/user/install.md).
 
-<!-- TABLE OF CONTENTS -->
-<details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
+## Configuration
 
+All settings live in one `config.toml` at `/etc/paper-eta/config.toml`.
+Reference: [docs/user/configure.md](docs/user/configure.md).
+Troubleshooting: [docs/user/troubleshooting.md](docs/user/troubleshooting.md).
 
+## Architecture
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+One process, one tokio runtime. The **display runtime** is the sole owner of the
+panel: it receives `Render`, `Sleep`, `Clear`, and `Probe` commands over a
+mailbox, tracks the last frame hash, and drives SPI/GPIO through a backend
+trait (real hardware or an emulator for development). The **scheduler loop**
+parses 5-field cron expressions, drives fetch → render → mailbox on each tick,
+and stays idle until the wall clock is sane on RTC-less boards. The **provider
+pipeline** fetches upstream ETAs with bounded retry/backoff and validated-swap
+reference caches, then normalizes them into the shared `Eta` row model. The
+**web UI** (axum, server-rendered templates, small vanilla JS islands) sends
+commands to the display actor and reads state from **SQLite** storage.
+Configuration is one `config.toml`; bookmarks, schedules, and refresh history
+live in SQLite under `storage_dir`.
 
-<p align="center">
-  <img src="https://github.com/SuperDumbTM/rpi-paper-eta/assets/71750702/df5b37b3-30d3-4504-87cb-6586f41e53db" width="70%">
-<p align="right">
+## Development
 
-This is a ETA display hardware gadget that provide ETA information for various transport within Hong Kong using a Raspberry Pi and a E-paper display.
+Requires a Rust toolchain on the host.
 
-Unlike most of the similar project, minimal setup is required without any of the configuration file modification, command entering or steep learning curve.
-Most of the configuration can be done via a web management interface.
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test
+```
 
-The data source of ETAs are [DATA.GOV.HK](https://data.gov.hk/en/).
+CLI harnesses (verified against `src/main.rs`):
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+```sh
+cargo run -- eta kmb 1 0 --fixture tests/fixtures/providers/kmb/route_eta_1_1.json
+cargo run -- render --fixture tests/fixtures/render/wide_mixed.json --template wide.mixed --out out/
+cargo run -- dev --schedule tests/fixtures/sched/basic.toml --fixtures tests/fixtures/providers
+```
 
+- `paper-eta eta` — provider debugger (live fetch or `--fixture` replay).
+- `paper-eta render` — offline render viewer: fixture → 1-bit PNG previews.
+- `paper-eta dev` — one tick per schedule into the emulator frames directory.
 
+Project docs: [docs/SPEC.md](docs/SPEC.md) and
+[docs/HARDWARE_HANDOVER.md](docs/HARDWARE_HANDOVER.md).
 
-### Built With
+Hardware-verification status is in
+[docs/HARDWARE_HANDOVER.md](docs/HARDWARE_HANDOVER.md); the first tagged release
+is pending on-device verification.
 
-[<img src="https://img.shields.io/badge/Alpine.js-77c1d2?style=for-the-badge&logo=Alpine.js&logoColor=white">](https://alpinejs.dev/)
-[<img src="https://img.shields.io/badge/bootstrap-7532fa?style=for-the-badge&logo=bootstrap&logoColor=white">](https://getbootstrap.com/)
-[<img src="https://img.shields.io/badge/flask-1b6d74?style=for-the-badge&logo=flask&logoColor=white">](https://flask.palletsprojects.com/)
-[<img src="https://img.shields.io/badge/htmx-3d72d7?style=for-the-badge&logo=htmx&logoColor=white">](https://htmx.org/)
+## License
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-
-<!-- GETTING STARTED -->
-## Getting Started
-
-This is an example of how you may give instructions on setting up your project locally.
-To get a local copy up and running follow these simple example steps.
-
-### Prerequisites
-
-* Python >= 3.10
-
-Dependening on the E-paper display you are using, the required dependency will be different.
-Please refer to the instruction from your display manufacturer.
-
-* [Waveshare](https://www.waveshare.com/wiki/Main_Page#e-Paper)
-
-### Installation
-
-#### Setup
-
-1. Clone the repo
-   ```sh
-   git clone https://github.com/SuperDumbTM/rpi-paper-eta.git
-   ```
-2. Install Pip packages
-   ```sh
-   pip install -r requirments.txt
-   ```
-
-#### Deploy
-
-* Development
-   ```sh
-   flask run
-   ```
-* Production
-   ```sh
-   gunicorn
-   ```
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-
-<!-- USAGE EXAMPLES -->
-## Usage
-
-### Web Management Interface
-
-  - Route Bookmarking
-  <img src="https://github.com/SuperDumbTM/rpi-paper-eta/assets/71750702/3790c860-9d54-4c61-b3fc-4c309498e631" width="65%">
-
-  - Display Refresh Scheduling
-  <img src="https://github.com/SuperDumbTM/rpi-paper-eta/assets/71750702/a556b64e-1cd4-4602-9b73-d3c348320d8a" width="65%">
-
-### Customisation
-
-Some of the default behaviour or storage path can be altered with a .env file (recommanded) or OS environment variable.
-The setting is intended not to be able to configure via the web interface.
-
-The details is as follow:
-
-| **Variable**            	| **Description**                                                                                	|
-|-------------------------	|------------------------------------------------------------------------------------------------	|
-| BABEL_DEFAULT_LOCALE    	| A local code for the default displaying language of the CMS.                                   	|
-| BABEL_DEFAULT_TIMEZO    	| A local code for the default time zone of the CMS (only used for   translation-related needs). 	|
-| DIR_STORAGE             	| The directory name for the CMS to store the data (cache, logs, temporary   files) into.        	|
-| DIR_SCREEN_DUMP         	| The directory name for the CMS to store the screen dump images.                                	|
-| DIR_LOG                  	| The directory name for the CMS to store logs.                                                 	|
-| SECRET_KEY              	| The key for the CMS to sing for security related needs such as session   cookie                	|
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-[contributors-shield]: https://img.shields.io/github/contributors/SuperDumbTM/rpi-paper-eta.svg?style=for-the-badge
-[contributors-url]: https://github.com/SuperDumbTM/rpi-paper-eta/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/SuperDumbTM/rpi-paper-eta.svg?style=for-the-badge
-[forks-url]: https://github.com/SuperDumbTM/rpi-paper-eta/network/members
-[stars-shield]: https://img.shields.io/github/stars/SuperDumbTM/rpi-paper-eta.svg?style=for-the-badge
-[stars-url]: https://github.com/SuperDumbTM/rpi-paper-eta/stargazers
-[issues-shield]: https://img.shields.io/github/issues/SuperDumbTM/rpi-paper-eta.svg?style=for-the-badge
-[issues-url]: https://github.com/SuperDumbTM/rpi-paper-eta/issues
-[license-shield]: https://img.shields.io/github/license/SuperDumbTM/rpi-paper-eta.svg?style=for-the-badge
-[license-url]: https://github.com/SuperDumbTM/rpi-paper-eta/blob/master/LICENSE.txt
+GNU General Public License v2 — see [LICENSE](LICENSE).

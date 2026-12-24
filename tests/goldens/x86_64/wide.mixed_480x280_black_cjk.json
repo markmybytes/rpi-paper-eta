@@ -1,0 +1,18 @@
+{
+  "arch": "x86_64",
+  "template": "wide.mixed",
+  "width": 480,
+  "height": 280,
+  "panel_channels": [
+    "black"
+  ],
+  "model": "builtin:cjk-truncation",
+  "model_fnv1a_64": "014316d22dcf108f",
+  "content_hash": "6503163db45afd9d",
+  "warnings": [
+    "RowTruncated(index=0,policy=Ellipsis)"
+  ],
+  "plane_files": [
+    "wide.mixed_480x280_black_cjk_black.bin"
+  ]
+}

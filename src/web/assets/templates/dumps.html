@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ t["dumps-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["dumps-title"] }}</h1>
+</header>
+<p class="hint">{{ t["dumps-help"] }}</p>
+
+{% if dumps %}
+<ul class="gallery">
+  {% for d in dumps %}
+  <li>
+    <a href="/dumps/{{ d.file }}"><img src="/dumps/{{ d.file }}" alt="{{ d.file }}"></a>
+    <p class="caption"><span class="mono">{{ d.schedule_label }}</span><span class="mono">{{ d.mtime }}</span></p>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">{{ t["dumps-empty"] }}</p>
+{% endif %}
+{% endblock %}

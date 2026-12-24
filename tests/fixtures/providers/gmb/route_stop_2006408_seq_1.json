@@ -1,0 +1,52 @@
+{
+  "type": "Route-Stop",
+  "version": "1.0",
+  "generated_timestamp": "2026-12-22T23:23:49.425+08:00",
+  "data": {
+    "route_stops": [
+      {
+        "stop_seq": 1,
+        "stop_id": 20014489,
+        "name_tc": "山頂廣場（下層巴士總站）",
+        "name_sc": "山顶广场（下层巴士总站）",
+        "name_en": "The Peak Galleria (Bus Terminus under)"
+      },
+      {
+        "stop_seq": 2,
+        "stop_id": 20014490,
+        "name_tc": "山頂道, 近山頂道五十六號Ｂ",
+        "name_sc": "山顶道, 近山顶道五十六号Ｂ",
+        "name_en": "PEAK ROAD, near 56 Peak Road B"
+      },
+      {
+        "stop_seq": 3,
+        "stop_id": 20014491,
+        "name_tc": "雪廠街, 近印刷行",
+        "name_sc": "雪厂街, 近印刷行",
+        "name_en": "ICE HOUSE STREET, near Printing House"
+      },
+      {
+        "stop_seq": 4,
+        "stop_id": 20000024,
+        "name_tc": "畢打街, 近中環站 D1 出口",
+        "name_sc": "毕打街, 近中环站 D1 出口",
+        "name_en": "Pedder Street, near Central Station Exit D1"
+      },
+      {
+        "stop_seq": 5,
+        "stop_id": 20000295,
+        "name_tc": "康樂廣場, 交易廣場外",
+        "name_sc": "康乐广场, 交易广场外",
+        "name_en": "Connaught Place, outside Exchange Square"
+      },
+      {
+        "stop_seq": 6,
+        "stop_id": 20014492,
+        "name_tc": "香港站小巴總站",
+        "name_sc": "香港站小巴总站",
+        "name_en": "Hong Kong Station Minibus Terminus"
+      }
+    ],
+    "data_timestamp": "2026-12-14T18:05:54.753+08:00"
+  }
+}

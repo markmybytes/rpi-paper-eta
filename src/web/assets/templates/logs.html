@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ t["logs-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["logs-title"] }}</h1>
+</header>
+
+<form method="get" action="/logs" class="filter">
+  <label for="log-filter">{{ t["filter-schedule"] }}</label>
+  <select id="log-filter" name="schedule">
+    <option value=""{% if not filter %} selected{% endif %}>{{ t["all-schedules"] }}</option>
+    {% for s in schedule_options %}
+    <option value="{{ s.value }}"{% if s.selected %} selected{% endif %}>{{ s.label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">{{ t["view-all"] }}</button>
+</form>
+
+{% if rows %}
+<table>
+  <thead>
+    <tr>
+      <th>{{ t["log-time"] }}</th><th>{{ t["schedule-name"] }}</th><th>{{ t["log-format"] }}</th>
+      <th>{{ t["log-layout"] }}</th><th>{{ t["log-partial"] }}</th><th>{{ t["log-error"] }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr{% if row.error_message %} class="is-error"{% endif %}>
+      <td class="mono">{{ row.time }}</td>
+      <td>{% if row.schedule_label %}{{ row.schedule_label }}{% else %}{{ t["manual"] }}{% endif %}</td>
+      <td>{{ row.format_label }}</td>
+      <td class="mono">{{ row.layout }}</td>
+      <td>{% if row.is_partial %}✓{% else %}—{% endif %}</td>
+      <td class="mono">{{ row.error_message }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{{ t["logs-empty"] }}</p>
+{% endif %}
+{% endblock %}

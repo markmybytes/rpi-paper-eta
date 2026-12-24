@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if autorefresh %}<meta http-equiv="refresh" content="15">{% endif %}
+<title>{{ t["app-title"] }} · {% block title %}{% endblock %}</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="masthead">
+  <a class="wordmark" href="/"><span class="mark" aria-hidden="true">▞</span>{{ t["app-title"] }}</a>
+  <span class="langswitch">
+    {% for item in langswitch %}
+    <a href="{{ item.href | safe }}" class="langopt{% if item.active %} here{% endif %}"{% if item.active %} aria-current="true"{% endif %}>{{ t[item.label] }}</a>
+    {% endfor %}
+  </span>
+</header>
+<div class="shell">
+  <nav class="line" aria-label="Main">
+    <ol>
+      {% for item in nav %}
+      <li{% if item.active %} class="here"{% endif %}>
+        <a href="{{ item.href | safe }}"><span class="stop" aria-hidden="true"></span>{{ t[item.label] }}</a>
+      </li>
+      {% endfor %}
+    </ol>
+  </nav>
+  <main id="main">
+    {% if notice %}<p class="notice" role="status">{{ t[notice] }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<footer class="strip" role="status" aria-label="Live status">
+  {% if stale %}<strong class="strip-stale">~ {{ t["stale-badge"] }}</strong>{% endif %}
+  <span class="strip-slot">{{ clock_label }}</span>
+  <span class="strip-slot">{{ panel_label }}</span>
+</footer>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ t["groups-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["groups-title"] }}</h1>
+</header>
+<p class="hint">{{ t["new-group-help"] }}</p>
+
+{% if groups %}
+<table>
+  <thead>
+    <tr><th>{{ t["group-name"] }}</th><th class="num">{{ t["bookmark-count"] }}</th><th class="num">{{ t["schedules-count"] }}</th><th class="num">{{ t["actions"] }}</th></tr>
+  </thead>
+  <tbody>
+    {% for g in groups %}
+    <tr>
+      <td class="strong">{{ g.name }}</td>
+      <td class="num mono">{{ g.bookmark_count }}</td>
+      <td class="num mono">{{ g.schedule_count }}</td>
+      <td class="rowacts">
+        <form method="post" action="/groups/delete" data-confirm><input type="hidden" name="id" value="{{ g.id }}"><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{{ t["groups-empty"] }}</p>
+{% endif %}
+
+<form method="post" action="/groups/save" class="form inline">
+  <input type="hidden" name="id" value="{{ form.id }}">
+  <p class="field">
+    <label for="g-name">{{ t["group-name"] }}</label>
+    <input id="g-name" name="name" value="{{ form.name }}" required>
+    {% if errors.name %}<span class="field-error">{{ errors.name }}</span>{% endif %}
+  </p>
+  <p class="field submitrow"><button type="submit">{{ t["create"] }}</button></p>
+</form>
+{% endblock %}

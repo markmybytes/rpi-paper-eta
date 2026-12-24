@@ -1,0 +1,10 @@
+{
+  "provider": "gmb",
+  "name": "eta_route_2006408_seq_1_stop_2",
+  "method": "GET",
+  "upstream_url": "https://data.etagmb.gov.hk/eta/route-stop/2006408/1/2",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T14:02:38Z",
+  "note": "GMB HKI route 1 (route_id 2006408) route_seq 1 stop_seq 2; mixed realtime + Scheduled remarks."
+}

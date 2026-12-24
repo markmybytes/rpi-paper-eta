@@ -1,0 +1,40 @@
+# M3 dev harness fixture: one group + one KMB bookmark + two schedules.
+# Ticked once each by `paper-eta dev --schedule tests/fixtures/sched/basic.toml`.
+
+[[groups]]
+id = 1
+name = "Morning commute"
+
+[[bookmarks]]
+id = 1
+group_id = 1
+transport = "kmb"
+route_no = "1"
+direction = 1
+service_type = "1"
+stop_id = "0"
+locale = "zh_Hant_HK"
+ordering = 0
+enabled = true
+
+[[schedules]]
+id = 1
+cron = "*/2 * * * *"
+name = "Every 2 minutes"
+group_id = 1
+eta_format = "mixed"
+layout = "auto"
+is_partial = false
+partial_cycle = 1
+enabled = true
+
+[[schedules]]
+id = 2
+cron = "0 7 * * 1-5"
+name = "Weekday 07:00"
+group_id = 1
+eta_format = "relative"
+layout = "wide.relative"
+is_partial = true
+partial_cycle = 3
+enabled = true

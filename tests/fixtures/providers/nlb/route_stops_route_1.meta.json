@@ -1,0 +1,10 @@
+{
+  "provider": "nlb",
+  "name": "route_stops_route_1",
+  "method": "GET",
+  "upstream_url": "https://rt.data.gov.hk/v2/transport/nlb/stop.php?action=list&routeId=1",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "NLB routeId 1 stop list (stopId + bilingual stop names)."
+}

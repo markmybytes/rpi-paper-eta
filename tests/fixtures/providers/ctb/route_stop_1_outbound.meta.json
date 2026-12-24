@@ -1,0 +1,10 @@
+{
+  "provider": "ctb",
+  "name": "route_stop_1_outbound",
+  "method": "GET",
+  "upstream_url": "https://rt.data.gov.hk/v2/transport/citybus/route-stop/ctb/1/outbound",
+  "request_body": null,
+  "http_status": 200,
+  "captured_at_utc": "2026-12-22T15:23:47Z",
+  "note": "CTB route 1 outbound stop list (stop ids per seq)."
+}
