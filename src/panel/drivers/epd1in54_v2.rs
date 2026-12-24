@@ -1,4 +1,6 @@
-//! `1.54_V2` 200x200 - DATA driver: `WF_Full`/`WF_PARTIAL` waveform tables, isPartial init branch (v1: `epd_lib/epd1in54_V2.py`).
+//! `1.54_V2` 200x200 - DATA driver: `WF_Full`/`WF_PARTIAL` waveform tables,
+//! `is_partial` init branch. Provenance: Waveshare reference driver
+//! `epd1in54_V2.py` and the `SSD16xx` controller datasheet.
 
 use crate::contracts::frame::{Channel, RenderFrame};
 use crate::contracts::panel::PanelDescriptor;
@@ -8,7 +10,7 @@ use crate::panel::drivers::{
 };
 use crate::panel::{PanelBackend, PanelError, PanelProbe};
 
-/// v1 `EPD.WF_Full_1IN54` (159 bytes, including the 6 trailing LUT fields).
+/// Full-refresh waveform table (`0x32`, 159 bytes including 6 trailing LUT fields).
 pub const WF_FULL_1IN54: &[u8] = &[
     0x80, 0x48, 0x40, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x40, 0x48, 0x80, 0x0, 0x0, 0x0,
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x80, 0x48, 0x40, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
@@ -21,7 +23,7 @@ pub const WF_FULL_1IN54: &[u8] = &[
     0x22, 0x22, 0x0, 0x0, 0x0, 0x22, 0x17, 0x41, 0x0, 0x32, 0x20,
 ];
 
-/// v1 `EPD.WF_PARTIAL_1IN54_0` (fast partial waveform, 159 bytes).
+/// Fast partial-refresh waveform table (`0x32`, 159 bytes).
 pub const WF_PARTIAL_1IN54_0: &[u8] = &[
     0x0, 0x40, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x80, 0x80, 0x0, 0x0, 0x0, 0x0,
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x40, 0x40, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
@@ -34,7 +36,7 @@ pub const WF_PARTIAL_1IN54_0: &[u8] = &[
     0x22, 0x0, 0x0, 0x0, 0x02, 0x17, 0x41, 0xB0, 0x32, 0x28,
 ];
 
-/// v1 `ReadBusy`: `while digital_read(busy) == 1: delay_ms(20)`.
+/// Busy wait: high means busy; poll every 20 ms until the pin goes low.
 pub const BUSY_POLICY: BusyPolicy = BusyPolicy {
     busy_level: BusyLevel::High,
     poll_command: None,
@@ -100,7 +102,7 @@ impl<H: Hal> Epd1in54V2<H> {
 
     fn set_cursor(&mut self, x_start: u16, y_start: u16) -> Result<(), PanelError> {
         self.hal.command(0x4E)?;
-        // v1 epd1in54_V2.SetCursor sends Xstart unshifted (unlike epd1in54).
+        // `0x4E` takes Xstart unshifted on this controller revision.
         self.hal.data(&[low_byte(x_start)])?;
         self.hal.command(0x4F)?;
         self.hal.data(&[low_byte(y_start), high_byte(y_start)])?;
@@ -212,8 +214,8 @@ impl<H: Hal> PanelBackend for Epd1in54V2<H> {
         validate_frame(next, seed())?;
         let prev_wire = wire_image(previous, Channel::Black)?;
         let next_wire = wire_image(next, Channel::Black)?;
-        // v1 wrapper display_partial: displayPartBaseImage(old) then
-        // displayPart(new) after init(True).
+        // Partial init loads WF_PARTIAL; base image (old) goes to `0x24`/`0x26`,
+        // then the new frame goes to `0x24`.
         self.init(true)?;
         self.display_part_base_image(&prev_wire)?;
         self.display_part(&next_wire)
@@ -241,7 +243,7 @@ mod tests {
     use crate::panel::drivers::hal::{HalEvent, NoopHal};
 
     #[test]
-    fn lut_tables_have_v1_length() {
+    fn epd1in54_v2_lut_tables_have_controller_length() {
         assert_eq!(WF_FULL_1IN54.len(), 159);
         assert_eq!(WF_PARTIAL_1IN54_0.len(), 159);
         assert_eq!(
@@ -266,12 +268,12 @@ mod tests {
     }
 
     #[test]
-    fn full_refresh_starts_with_v1_init_prefix() {
+    fn epd1in54_v2_full_refresh_starts_with_init_prefix() {
         let mut drv = Epd1in54V2::new(NoopHal::new());
         let frame = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         drv.full_refresh(&frame).unwrap();
         let commands = drv.hal().commands();
-        // v1 init(False): 0x12, 0x01, 0x11, 0x44, 0x45 ...
+        // Full init: 0x12, 0x01, 0x11, 0x44, 0x45 ...
         assert_eq!(&commands[..5], &[0x12, 0x01, 0x11, 0x44, 0x45]);
         assert!(
             drv.hal()
@@ -294,13 +296,13 @@ mod tests {
     }
 
     #[test]
-    fn partial_init_and_waveforms_match_v1() {
+    fn epd1in54_v2_partial_init_selects_partial_waveform() {
         let mut drv = Epd1in54V2::new(NoopHal::new());
         let prev = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         let next = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         drv.partial_refresh(&prev, &next).unwrap();
         let commands = drv.hal().commands();
-        // v1 init(True): reset, busy, 0x32 (set_lut), 0x03F, 0x03, 0x04, 0x2C, 0x37, 0x3C, 0x22, 0x20
+        // Partial init: reset, busy, 0x32 (set_lut), 0x3F, 0x03, 0x04, 0x2C, 0x37, 0x3C, 0x22, 0x20
         assert_eq!(&commands[..7], &[0x32, 0x3F, 0x03, 0x04, 0x2C, 0x37, 0x3C]);
         // displayPartBaseImage writes 0x24+0x26, displayPart writes 0x24.
         let data_24 = drv.hal().data_after_all(0x24);
@@ -309,14 +311,14 @@ mod tests {
     }
 
     #[test]
-    fn busy_polarity_is_high_as_in_v1_readbusy() {
+    fn epd1in54_v2_busy_polarity_is_high() {
         assert_eq!(BUSY_POLICY.busy_level, BusyLevel::High);
         assert_eq!(BUSY_POLICY.poll_command, None);
     }
 
     #[test]
-    fn getbuffer_polarity_matches_v1_hand_case() {
-        // v1 getbuffer: 0xFF then clear (0x80 >> 2) = 0x20 at x=2 -> 0xDF.
+    fn epd1in54_v2_getbuffer_polarity_inks_clear_bits() {
+        // Wire buffer starts 0xFF; ink at x=2 clears (0x80 >> 2) = 0x20 -> 0xDF.
         let mut frame = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         frame.set(Channel::Black, 2, 0, true).unwrap();
         assert_eq!(frame.packed(Channel::Black).unwrap()[0], 0x20);

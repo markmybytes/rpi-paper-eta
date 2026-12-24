@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// Normalize a KMB/LWB `route-eta` payload into `Eta` rows.
 ///
-/// Ported v1 rules: filter by direction letter and stop sequence (ETA `seq`
+/// Rules: filter by direction letter and stop sequence (ETA `seq`
 /// is 1-based → `query.stop_seq + 1`; circular routes match exact `seq`);
 /// at most 3 rows; null-eta remarks map to `eos`/`empty`/`api-error`.
 ///
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn negative_remainder_clamps_and_scheduled_flag_ports() {
+    fn negative_remainder_clamps_and_scheduled_flag_preserved() {
         let p = payload(&[
             row(1, "O", "2026-12-22T21:59:00+08:00", "Scheduled Bus"),
             row(1, "O", "2026-12-22T22:10:00+08:00", ""),

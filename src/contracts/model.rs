@@ -51,7 +51,7 @@ pub enum Health {
 }
 
 impl Health {
-    /// Bilingual labels: `(en, zh_Hant)` — parity with `EtaError::labels`.
+    /// Bilingual labels: `(en, zh_Hant)`, same shape as `EtaError::labels`.
     #[must_use]
     pub fn labels(&self) -> (&'static str, &'static str) {
         match self {
@@ -238,7 +238,7 @@ mod tests {
         };
         assert_eq!(b.pick(Locale::En), "Central");
         assert_eq!(b.pick(Locale::ZhHantHk), "中環");
-        // health labels exist for both sides (strip parity with EtaError)
+        // health labels exist for both locales like EtaError labels
         assert_eq!(Health::Down.labels().1, "離線");
     }
 

@@ -1,10 +1,13 @@
-//! 1.02in 80x128 - HOOK driver: Pervasive waveform quirks, full/partial LUT regs, partial needs previous frame (v1: `epd_lib/epd1in02.py`).
+//! 1.02in 80x128 - HOOK driver: Pervasive-style waveform, full/partial LUT
+//! registers, partial refresh needs the previous frame. Provenance: Waveshare
+//! reference driver `epd1in02.py`.
 //!
-//! Port notes: full refresh uses v1 `Init()` (`lut_w1`/`lut_b1`) + `display`;
-//! partial uses `Partial_Init()` (`lut_w`/`lut_b`) + `DisplayPartial(old,
-//! new)` where old goes to RAM command `0x10` and new to `0x13`. v1's
-//! controller wrapper appears to swap the two init branches (`is_partial`
-//! called `Init()`); the driver-level sequence above is the named intent.
+//! Full refresh: init `0xD2, 0x00, 0x01, 0x06, 0x2A` with `lut_w1`/`lut_b1`
+//! in `0x23`/`0x24`, then display (`0x12`, busy).
+//! Partial refresh: partial init with `lut_w`/`lut_b`, then `0x91`/`0x90`
+//! partial window, old frame to RAM `0x10` and new frame to `0x13`.
+//! The reference driver's `is_partial` wrapper invokes the full init;
+//! this driver keeps the two init branches distinct so each uses its own LUTs.
 
 use crate::contracts::frame::{Channel, RenderFrame};
 use crate::contracts::panel::PanelDescriptor;
@@ -12,36 +15,36 @@ use crate::panel::drivers::hal::{BusyLevel, BusyPolicy, Hal};
 use crate::panel::drivers::{descriptor, probe_of, validate_frame, wire_image};
 use crate::panel::{PanelBackend, PanelError, PanelProbe};
 
-/// v1 `EPD.lut_w1` (full refresh white LUT, 42 bytes).
+/// Full refresh white LUT (`0x23`, 42 bytes).
 pub const LUT_W1: &[u8] = &[
     0x60, 0x5A, 0x5A, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// v1 `EPD.lut_b1` (full refresh black LUT, 42 bytes).
+/// Full refresh black LUT (`0x24`, 42 bytes).
 pub const LUT_B1: &[u8] = &[
     0x90, 0x5A, 0x5A, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// v1 `EPD.lut_w` (partial refresh white LUT, 42 bytes).
+/// Partial refresh white LUT (`0x23`, 42 bytes).
 pub const LUT_W: &[u8] = &[
     0x60, 0x01, 0x01, 0x00, 0x00, 0x01, 0x80, 0x1F, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// v1 `EPD.lut_b` (partial refresh black LUT, 42 bytes).
+/// Partial refresh black LUT (`0x24`, 42 bytes).
 pub const LUT_B: &[u8] = &[
     0x90, 0x01, 0x01, 0x00, 0x00, 0x01, 0x40, 0x1F, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// v1 `ReadBusy`: re-issue `0x71` and sample `not(pin & 1)`; no poll delay,
-/// 800 ms settle after release (`not(pin & 1)` is true when pin reads 0).
+/// Busy wait: re-issue `0x71` `GET_STATUS` and sample the busy pin low;
+/// no poll delay, 800 ms settle after release.
 pub const BUSY_POLICY: BusyPolicy = BusyPolicy {
     busy_level: BusyLevel::Low,
     poll_command: Some(0x71),
@@ -77,7 +80,7 @@ impl<H: Hal> Epd1in02<H> {
     }
 
     fn common_init(&mut self) -> Result<(), PanelError> {
-        self.hal.reset(2)?; // v1 epd1in02 reset delay is 2 ms
+        self.hal.reset(2)?; // panel reset low pulse: 2 ms
         self.hal.command(0xD2)?;
         self.hal.data(&[0x3F])?;
         self.hal.command(0x00)?;
@@ -234,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn lut_tables_have_v1_length() {
+    fn epd1in02_lut_tables_have_controller_length() {
         assert_eq!(LUT_W1.len(), 42);
         assert_eq!(LUT_B1.len(), 42);
         assert_eq!(LUT_W.len(), 42);
@@ -253,12 +256,12 @@ mod tests {
     }
 
     #[test]
-    fn full_refresh_starts_with_v1_init_prefix() {
+    fn epd1in02_full_refresh_starts_with_init_prefix() {
         let mut drv = Epd1in02::new(NoopHal::new());
         let frame = RenderFrame::new(80, 128, &[Channel::Black]).unwrap();
         drv.full_refresh(&frame).unwrap();
         let commands = drv.hal().commands();
-        // v1 Init(): 0xD2, 0x00, 0x01, 0x06, 0x2A ...
+        // Init(): 0xD2, 0x00, 0x01, 0x06, 0x2A ...
         assert_eq!(&commands[..5], &[0xD2, 0x00, 0x01, 0x06, 0x2A]);
         assert!(
             drv.hal()
@@ -266,7 +269,7 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, HalEvent::Reset { low_ms: 2 }))
         );
-        // ReadBusy issues GET_STATUS 0x71 (v1 poll command)
+        // ReadBusy issues GET_STATUS 0x71 before sampling the busy pin
         assert!(commands.contains(&0x71));
     }
 
@@ -301,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn busy_polarity_is_low_with_0x71_poll_as_in_v1() {
+    fn epd1in02_busy_polarity_is_low_with_0x71_poll() {
         assert_eq!(BUSY_POLICY.busy_level, BusyLevel::Low);
         assert_eq!(BUSY_POLICY.poll_command, Some(0x71));
         let mut drv = Epd1in02::new(NoopHal::new());
@@ -313,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn getbuffer_polarity_matches_v1_hand_case() {
+    fn epd1in02_getbuffer_polarity_inks_clear_bits() {
         let mut frame = RenderFrame::new(80, 128, &[Channel::Black]).unwrap();
         ink_at(&mut frame, 1, 0);
         assert_eq!(frame.packed(Channel::Black).unwrap()[0], 0x40);

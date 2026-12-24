@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// Normalize an NLB `estimatedArrivals` payload into `Eta` rows.
 ///
-/// Ported v1 rules: `is_scheduled` is false only when `departed == 1` and
+/// Rules: `is_scheduled` is false only when `departed == 1` and
 /// `noGPS == 1`; `routeVariantName` becomes `extras`; `service_type` is an
 /// opaque bitmask string echoed from the query (never parsed).
 ///

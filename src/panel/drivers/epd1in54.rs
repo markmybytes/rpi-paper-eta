@@ -1,10 +1,12 @@
-//! 1.54in 200x200 - DATA driver: SSD16xx-class with LUT tables (v1: `epd_lib/epd1in54.py`).
+//! 1.54in 200x200 - DATA driver: `SSD16xx`-class with LUT tables. Provenance:
+//! Waveshare reference driver `epd1in54.py` and the `SSD16xx` controller datasheet.
 //!
-//! Port notes: `init` writes `LUT_FULL_UPDATE` for full/probe/wake. v1's
-//! wrapper passed the two LUTs in inverted-looking order (`is_partial` got
-//! `lut_full_update`) and never had a true partial op on this panel; the
-//! descriptor is `PartialCapability::None`, so `partial_refresh` is
-//! `PanelError::NoPartial` (the second LUT table is kept for parity).
+//! `init` writes `LUT_FULL_UPDATE` (`0x32`) for full/probe/wake, then
+//! `0x01, 0x0C, 0x2C, 0x3A, 0x3B`; display sends one `0x24` block per row.
+//! The controller wrapper's `is_partial` branch also loads the full-update
+//! LUT, and the panel has no true partial operation, so the descriptor is
+//! `PartialCapability::None` and `partial_refresh` returns
+//! `PanelError::NoPartial` (the second LUT table is retained as data).
 
 use crate::contracts::frame::{Channel, RenderFrame};
 use crate::contracts::panel::PanelDescriptor;
@@ -14,19 +16,19 @@ use crate::panel::drivers::{
 };
 use crate::panel::{PanelBackend, PanelError, PanelProbe};
 
-/// v1 `EPD.lut_full_update`.
+/// Full-update waveform LUT (`0x32`, 30 bytes).
 pub const LUT_FULL_UPDATE: &[u8] = &[
     0x02, 0x02, 0x01, 0x11, 0x12, 0x12, 0x22, 0x22, 0x66, 0x69, 0x69, 0x59, 0x58, 0x99, 0x99, 0x88,
     0x00, 0x00, 0x00, 0x00, 0xF8, 0xB4, 0x13, 0x51, 0x35, 0x51, 0x51, 0x19, 0x01, 0x00,
 ];
 
-/// v1 `EPD.lut_partial_update` (kept verbatim; panel is non-partial in v2).
+/// Partial-update waveform LUT (`0x32`, 30 bytes; retained as data, panel is non-partial).
 pub const LUT_PARTIAL_UPDATE: &[u8] = &[
     0x10, 0x18, 0x18, 0x08, 0x18, 0x18, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x13, 0x14, 0x44, 0x12, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// v1 `ReadBusy`: `while digital_read(busy) == 1: delay_ms(100)`.
+/// Busy wait: high means busy; poll every 100 ms until the pin goes low.
 pub const BUSY_POLICY: BusyPolicy = BusyPolicy {
     busy_level: BusyLevel::High,
     poll_command: None,
@@ -109,7 +111,7 @@ impl<H: Hal> Epd1in54<H> {
         self.hal.command(0x22)?; // DISPLAY_UPDATE_CONTROL_2
         self.hal.data(&[0xC4])?;
         self.hal.command(0x20)?; // MASTER_ACTIVATION
-        self.hal.command(0xFF)?; // TERMINATE_FRAME_READ_WRITE (v1 quirk)
+        self.hal.command(0xFF)?; // TERMINATE_FRAME_READ_WRITE (controller requirement)
         self.hal.busy_wait(BUSY_POLICY)
     }
 
@@ -194,12 +196,12 @@ mod tests {
     }
 
     #[test]
-    fn full_refresh_starts_with_v1_init_prefix() {
+    fn epd1in54_full_refresh_starts_with_init_prefix() {
         let mut drv = Epd1in54::new(NoopHal::new());
         let frame = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         drv.full_refresh(&frame).unwrap();
         let commands = drv.hal().commands();
-        // v1 init(): 0x01, 0x0C, 0x2C, 0x3A, 0x3B ...
+        // init(): 0x01, 0x0C, 0x2C, 0x3A, 0x3B ...
         assert_eq!(&commands[..5], &[0x01, 0x0C, 0x2C, 0x3A, 0x3B]);
         assert!(
             drv.hal()
@@ -231,14 +233,14 @@ mod tests {
     }
 
     #[test]
-    fn busy_polarity_is_high_as_in_v1_readbusy() {
+    fn epd1in54_busy_polarity_is_high() {
         assert_eq!(BUSY_POLICY.busy_level, BusyLevel::High);
         assert_eq!(BUSY_POLICY.poll_command, None);
     }
 
     #[test]
-    fn getbuffer_polarity_matches_v1_hand_case() {
-        // v1 getbuffer: buf = 0xFF, ink at (1,0) clears (0x80 >> 1) = 0x40
+    fn epd1in54_getbuffer_polarity_inks_clear_bits() {
+        // Wire buffer starts 0xFF; ink at (1,0) clears (0x80 >> 1) = 0x40
         // -> first byte 0xBF. RenderFrame marks ink with 0x40 (MSB-first).
         let mut frame = RenderFrame::new(200, 200, &[Channel::Black]).unwrap();
         frame.set(Channel::Black, 1, 0, true).unwrap();
@@ -250,7 +252,7 @@ mod tests {
         let mut drv = Epd1in54::new(NoopHal::new());
         drv.full_refresh(&frame).unwrap();
         let blocks = drv.hal().data_after_all(0x24);
-        assert_eq!(blocks.len(), 200); // one 0x24 write per row (v1 display)
+        assert_eq!(blocks.len(), 200); // one 0x24 write per row
         assert_eq!(
             blocks[0],
             vec![

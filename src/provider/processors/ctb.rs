@@ -8,8 +8,8 @@ use serde_json::Value;
 
 /// Normalize a Citybus `eta` payload into `Eta` rows.
 ///
-/// Ported v1 rules: filter rows by direction letter only (never zip with a
-/// stop list — CTB stop order is garbage); empty `eta` is a scheduled row;
+/// Rules: filter rows by direction letter only (never zip with a stop list —
+/// CTB stop order is unreliable); empty `eta` is a scheduled row;
 /// `service_type` is synthesized per bound ("1" outbound, "2" inbound).
 ///
 /// # Errors
@@ -63,7 +63,7 @@ pub fn process_ctb(payload: &Value, query: &EtaQuery) -> Result<Vec<Eta>, Proces
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
         let Some(eta) = eta else {
-            // v1: empty eta is a scheduled/untimed row (e.g. KMB service window).
+            // Empty eta is a scheduled/untimed row (e.g. service window).
             out.push(Eta {
                 transport: Transport::Ctb,
                 service_type: svc.clone(),

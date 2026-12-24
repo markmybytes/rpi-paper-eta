@@ -252,7 +252,7 @@ mod tests {
     fn validate_uses_the_scheduler_parser() {
         assert_eq!(validate("*/2 * * * *").unwrap(), "*/2 * * * *");
         assert_eq!(validate("0 9 * * 1-5").unwrap(), "0 9 * * 1-5");
-        // the v1 bug case: a 6-field expression must be rejected
+        // a 6-field expression must be rejected
         assert!(validate("0 0 0 * * *").is_err());
         assert!(validate("61 0 * * *").is_err());
         assert!(validate("0 9 * * 9").is_err());

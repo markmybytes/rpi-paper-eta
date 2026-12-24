@@ -1,15 +1,17 @@
-//! 3.7in 480x280 - HOOK driver: mode registers + 4-gray LUTs, partial RAM windows (v1: `epd_lib/epd3in7.py`).
+//! 3.7in 480x280 - HOOK driver: mode registers + 4-gray LUTs, partial RAM
+//! windows. Provenance: Waveshare reference driver `epd3in7.py`.
 //!
-//! Portrait v1 driver coordinates: descriptor geometry is 480x280 (landscape,
-//! rotation applied by the render engine), while panel RAM is addressed
-//! 280 wide x 480 high. v1 `getbuffer` handled a rotated 480x280 image in its
-//! "Vertical" branch (`newx = y`, `newy = height - x - 1`); that rotation and
-//! the 0xFF/ink polarity are ported here.
+//! Descriptor geometry is 480x280 (landscape), while panel RAM is addressed
+//! 280 wide x 480 high. The vertical wire mapping rotates a 480x280 frame
+//! with `newx = y`, `newy = height - x - 1` and clears ink bits in a `0xFF`
+//! buffer.
 //!
-//! Partial: v1 wrapper called `init(1)` (1Gray mode) then `display_1Gray(old)`
-//! and `display_1Gray(new)`. Descriptor `partial` is `NoPartial` per the frozen
-//! contract/spike footnote; the hook still implements the v1 partial flow as
-//! specified for T3.1.
+//! Full refresh: init 4-gray mode (`0x37` mode byte `0x00`) and write the
+//! image to both `0x24` and `0x26` with `LUT_4GRAY_GC`.
+//! Partial refresh: init 1-gray mode (`0x37` mode byte `0xFF`) then send
+//! previous and next frames with `LUT_1GRAY_A2`.
+//! Descriptor `partial` is `NoPartial` per the spike footnote; the hook
+//! still implements the partial flow pending hardware verification.
 
 use crate::contracts::frame::{Channel, RenderFrame};
 use crate::contracts::panel::PanelDescriptor;
@@ -17,11 +19,11 @@ use crate::panel::drivers::hal::{BusyLevel, BusyPolicy, Hal};
 use crate::panel::drivers::{descriptor, probe_of, validate_frame};
 use crate::panel::{PanelBackend, PanelError, PanelProbe};
 
-/// v1 `epd3in7.py` native RAM geometry: `EPD_WIDTH=280`, `EPD_HEIGHT=480`.
+/// Native RAM geometry of the 3.7in panel: 280 wide x 480 high.
 const NATIVE_WIDTH: u16 = 280;
 const NATIVE_HEIGHT: u16 = 480;
 
-/// v1 `EPD.lut_4Gray_GC` (105 bytes).
+/// 4-gray full-update LUT (`0x32`, 105 bytes).
 pub const LUT_4GRAY_GC: &[u8] = &[
     0x2A, 0x06, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28, 0x06, 0x14, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x20, 0x06, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x06,
@@ -32,7 +34,7 @@ pub const LUT_4GRAY_GC: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x22, 0x22, 0x22, 0x22, 0x22,
 ];
 
-/// v1 `EPD.lut_1Gray_GC` (105 bytes).
+/// 1-gray GC LUT (`0x32`, 105 bytes).
 pub const LUT_1GRAY_GC: &[u8] = &[
     0x2A, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x2A, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x2A, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x0A,
@@ -43,7 +45,7 @@ pub const LUT_1GRAY_GC: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x22, 0x22, 0x22, 0x22, 0x22,
 ];
 
-/// v1 `EPD.lut_1Gray_DU` (105 bytes).
+/// 1-gray DU LUT (`0x32`, 105 bytes).
 pub const LUT_1GRAY_DU: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x2A, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x0A, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -54,7 +56,7 @@ pub const LUT_1GRAY_DU: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x22, 0x22, 0x22, 0x22, 0x22,
 ];
 
-/// v1 `EPD.lut_1Gray_A2` (105 bytes).
+/// 1-gray A2 partial LUT (`0x32`, 105 bytes).
 pub const LUT_1GRAY_A2: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -65,7 +67,7 @@ pub const LUT_1GRAY_A2: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x22, 0x22, 0x22, 0x22, 0x22,
 ];
 
-/// v1 `ReadBusy`: `while digital_read(busy) == 1: delay_ms(10)`.
+/// Busy wait: high means busy; poll every 10 ms until the pin goes low.
 pub const BUSY_POLICY: BusyPolicy = BusyPolicy {
     busy_level: BusyLevel::High,
     poll_command: None,
@@ -149,7 +151,7 @@ impl<H: Hal> Epd3in7<H> {
         self.hal.data(&[0x00, 0x00])
     }
 
-    /// v1 `display_4Gray` packing for a 1-bit frame: both RAM planes
+    /// 4-gray packing for a 1-bit frame: both RAM planes
     /// (`0x24` and `0x26`) receive the same inverted-ink byte plane.
     fn display_4gray(&mut self, wire: &[u8]) -> Result<(), PanelError> {
         self.reset_cursor()?;
@@ -195,8 +197,8 @@ impl<H: Hal> Epd3in7<H> {
     }
 }
 
-/// v1 `getbuffer` "Vertical" branch applied to a 480x280 `RenderFrame`:
-/// native RAM is 280x480 with `newx = y`, `newy = 480 - x - 1`, ink clears
+/// Vertical wire mapping applied to a 480x280 `RenderFrame`: native RAM is
+/// 280x480 with `newx = y`, `newy = 480 - x - 1`, ink clears
 /// `0x80 >> (newx % 8)` in a `0xFF` buffer.
 fn wire_image(frame: &RenderFrame) -> Result<Vec<u8>, PanelError> {
     let bits = frame
@@ -244,7 +246,7 @@ impl<H: Hal> PanelBackend for Epd3in7<H> {
         validate_frame(next, seed())?;
         let prev_wire = wire_image(previous)?;
         let next_wire = wire_image(next)?;
-        // v1 wrapper partial path: init(1) then display_1Gray(old), display_1Gray(new).
+        // Partial path: init(1) (1Gray), then display_1gray(old), display_1gray(new).
         self.init(1)?;
         self.display_1gray(&prev_wire)?;
         self.display_1gray(&next_wire)
@@ -272,7 +274,7 @@ mod tests {
     use crate::panel::drivers::hal::{HalEvent, NoopHal};
 
     #[test]
-    fn lut_tables_have_v1_length() {
+    fn epd3in7_lut_tables_have_controller_length() {
         assert_eq!(LUT_4GRAY_GC.len(), 105);
         assert_eq!(LUT_1GRAY_GC.len(), 105);
         assert_eq!(LUT_1GRAY_DU.len(), 105);
@@ -291,12 +293,12 @@ mod tests {
     }
 
     #[test]
-    fn full_refresh_starts_with_v1_init_prefix() {
+    fn epd3in7_full_refresh_starts_with_init_prefix() {
         let mut drv = Epd3in7::new(NoopHal::new());
         let frame = RenderFrame::new(480, 280, &[Channel::Black]).unwrap();
         drv.full_refresh(&frame).unwrap();
         let commands = drv.hal().commands();
-        // v1 init(0): 0x12, 0x46, 0x47, 0x01, 0x03 ...
+        // Full init (4Gray): 0x12, 0x46, 0x47, 0x01, 0x03 ...
         assert_eq!(&commands[..5], &[0x12, 0x46, 0x47, 0x01, 0x03]);
         assert!(
             drv.hal()
@@ -312,7 +314,7 @@ mod tests {
     #[test]
     fn geometry_mismatch_errors_before_any_hal_write() {
         let mut drv = Epd3in7::new(NoopHal::new());
-        // v1's portrait 280x480 is NOT the v2 panel-native frame geometry.
+        // Native RAM is portrait 280x480; the frame input is landscape 480x280.
         let frame = RenderFrame::new(280, 480, &[Channel::Black]).unwrap();
         let err = drv.full_refresh(&frame).unwrap_err();
         assert!(matches!(
@@ -343,14 +345,14 @@ mod tests {
     }
 
     #[test]
-    fn busy_polarity_is_high_as_in_v1_readbusy() {
+    fn epd3in7_busy_polarity_is_high() {
         assert_eq!(BUSY_POLICY.busy_level, BusyLevel::High);
         assert_eq!(BUSY_POLICY.poll_command, None);
     }
 
     #[test]
-    fn getbuffer_rotation_and_polarity_match_v1_vertical_branch() {
-        // v1 vertical branch: newx = y, newy = height - x - 1, width = 280.
+    fn epd3in7_vertical_rotation_and_ink_polarity() {
+        // Vertical branch: newx = y, newy = height - x - 1, width = 280.
         // ink at frame (0,0) -> native (0,479) -> byte 479*35 = 16765, bit 0x80 -> 0x7F.
         let mut frame = RenderFrame::new(480, 280, &[Channel::Black]).unwrap();
         frame.set(Channel::Black, 0, 0, true).unwrap();

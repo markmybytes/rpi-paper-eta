@@ -1,11 +1,11 @@
-//! Scheduler (T3.3, spec §7/§9): real 5-field cron (the v1 bug — 5th field
-//! silently dropped — fixed by construction with a real parser), partial
-//! cycle counter, schedule-switch full-refresh semantics, layout
-//! resolution (explicit id > per-panel override file > canonical).
+//! Scheduler (T3.3, spec §7/§9): real 5-field cron where the fifth field
+//! (day-of-week) is always evaluated, partial cycle counter, schedule-switch
+//! full-refresh semantics, layout resolution (explicit id > per-panel
+//! override file > canonical).
 //!
 //! # Cron crate choice
 //! `crontab` 0.2.0 was evaluated and rejected: its `calculate_next_event`
-//! never consults `weekdays` (the exact v1 bug) and it pulls deprecated
+//! never consults `weekdays` and it pulls deprecated
 //! `time` 0.1. The chosen crate is `cron` 0.17.0 (MIT/Apache, parses
 //! 7-field `sec min hour dom month dow [year]`), wrapped by a 5-field
 //! adapter in [`translate_cron_5field`]:
@@ -458,8 +458,8 @@ mod tests {
     }
 
     #[test]
-    fn cron_fifth_field_changes_fire_days_v1_bug_pin() {
-        // v1 dropped the 5th field; both forms must produce different fires.
+    fn cron_fifth_field_changes_fire_days() {
+        // Both forms must produce different fires when the fifth field is honoured.
         let after = utc(2026, 12, 21, 0, 0); // Monday
         let dec31 = utc(2026, 12, 31, 0, 0);
         let friday = utc(2026, 12, 25, 0, 0);

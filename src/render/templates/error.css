@@ -1,4 +1,4 @@
-/* Full-screen hard-failure template (v1 behavior, spec §6/§7): black only. */
+/* Full-screen hard-failure template (spec §6/§7): black only. */
 .root {
   display: flex;
   flex-direction: column;

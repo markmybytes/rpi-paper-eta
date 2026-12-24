@@ -47,7 +47,7 @@ pub trait Storage {
     fn delete_schedule(&mut self, id: i64) -> Result<(), StorageError>;
 
     /// Appends a refresh log row (assigning id and `created_at` if absent);
-    /// over 120 rows it purges the oldest 60 (v1 semantic, spec §9).
+    /// over 120 rows it purges the oldest 60 (spec §9).
     fn append_refresh_log(&mut self, log: &RefreshLog) -> Result<i64, StorageError>;
 
     fn close(&mut self) -> Result<(), StorageError>;

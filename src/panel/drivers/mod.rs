@@ -1,11 +1,11 @@
-//! Driver registry (T3.1): the 5 seed drivers ported from v1's `epd_lib`
-//! (command sequences + waveform/LUT tables as data where possible,
-//! `RefreshStrategy` code hooks for epd1in02 and epd3in7 per the T0.2
-//! spike report in `contracts/panel.rs`). DRIVERS LANE owns this tree.
+//! Driver registry (T3.1): the 5 supported drivers (command sequences +
+//! waveform/LUT tables as data where possible, `RefreshStrategy` code hooks
+//! for epd1in02 and epd3in7 per the T0.2 spike report in `contracts/panel.rs`).
+//! DRIVERS LANE owns this tree.
 //!
-//! Porting sources (v1): `paper_eta/src/libs/epdcon/waveshare/epd_lib/`
-//! files `epd1in02.py`, `epd1in54.py`, `epd1in54_V2.py`, `epd3in7.py`,
-//! `epd4in2b_V2.py` — command-for-command parity with the Python.
+//! Command sequences follow the controller datasheets and the Waveshare
+//! reference drivers `epd1in02.py`, `epd1in54.py`, `epd1in54_V2.py`,
+//! `epd3in7.py`, `epd4in2b_V2.py`.
 
 pub mod epd1in02;
 pub mod epd1in54;
@@ -74,11 +74,11 @@ pub(crate) fn validate_frame(
     Ok(())
 }
 
-/// v1 `getbuffer` polarity for the seed panels: the driver wire buffer is
-/// initialized to `0xFF` (paper) and ink clears bit `0x80 >> (x % 8)`;
-/// `RenderFrame` instead stores `1 = ink` MSB-first. Every seed width is a
-/// multiple of 8, so the v1 `(x + y * width) / 8` byte index equals
-/// `y * stride + x / 8` and the conversion is a bytewise NOT.
+/// Wire-image polarity for the seed panels: the driver wire buffer starts
+/// at `0xFF` (paper) and ink clears bit `0x80 >> (x % 8)`; `RenderFrame`
+/// instead stores `1 = ink` MSB-first. Every seed width is a multiple of 8,
+/// so `(x + y * width) / 8` equals `y * stride + x / 8` and the conversion
+/// is a bytewise NOT.
 pub(crate) fn wire_image(frame: &RenderFrame, channel: Channel) -> Result<Vec<u8>, PanelError> {
     let bits = frame
         .packed(channel)

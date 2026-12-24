@@ -1,6 +1,5 @@
-# 繁體中文（香港）介面字串 (T4.2)。詞彙移植自 v1 gettext 語料
-# (paper_eta/translations/zh_Hant_HK/LC_MESSAGES/messages.po)；新增排程選擇器
-# 與狀態頁用的字串。所有網頁可見文字一律經此檔——模板只引用 id（spec §10）。
+# 繁體中文（香港）介面字串 (T4.2)。含排程選擇器與狀態頁用的字串。
+# 所有網頁可見文字一律經此檔——模板只引用 id（spec §10）。
 
 app-title = Paper ETA
 nav-home = 主頁

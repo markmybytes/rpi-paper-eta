@@ -67,7 +67,7 @@ impl fmt::Display for Transport {
     }
 }
 
-/// Bilingual error taxonomy (ported v1 semantics). `en`/`zh` labels are
+/// Bilingual error taxonomy. `en`/`zh` labels are
 /// static so the render layer can localize without a lookup table.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

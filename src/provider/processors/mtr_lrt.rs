@@ -9,7 +9,7 @@ use serde_json::Value;
 
 /// Normalize an MTR LRT `getSchedule` payload into `Eta` rows.
 ///
-/// Ported v1 rules: filter `route_no`; `stop == 1` counts stopped trains;
+/// Rules: filter `route_no`; `stop == 1` counts stopped trains;
 /// numeric `time_*` is minutes, non-numeric is arriving; all
 /// `end_service_status` → `eos`; red alert message → `api-error`; sentinel
 /// `108000` is a scheduled row.

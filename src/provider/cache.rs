@@ -33,8 +33,8 @@ use crate::config::CacheConfig;
 use crate::contracts::eta::Transport;
 use crate::provider::clock::is_expired;
 
-/// Current envelope schema version. Mismatch → discard + refetch; no
-/// migrations (schema change = rebuild, spec §7).
+/// Current envelope schema version. Mismatch → discard + refetch; first run
+/// starts with an empty cache, so a schema change is a rebuild (spec §7).
 pub const SCHEMA_VERSION: u32 = 1;
 /// Default reference-cache TTL (spec §7: 30 days).
 pub const DEFAULT_CACHE_TTL: Duration = Duration::from_hours(30 * 24);

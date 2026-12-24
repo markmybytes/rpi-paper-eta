@@ -3,7 +3,7 @@
 //! bindings). Linux-only — compiled out elsewhere so the host (windows)
 //! and CI x86 lanes build without the dep. DRIVERS LANE owns this file.
 //!
-//! Pin map from v1 `epdconfig.py`: RST 17, DC 25, CS 8, BUSY 24, PWR 18;
+//! Pin map (Waveshare HAT): RST 17, DC 25, CS 8, BUSY 24, PWR 18;
 //! SPI bus 0 device 0, 4 MHz, mode 0. CS is hardware CE0 (GPIO 8) driven by
 //! the SPI peripheral via `SlaveSelect::Ss0`, so it is not claimed as a GPIO.
 
@@ -37,7 +37,7 @@ pub struct SpiHal {
 }
 
 impl SpiHal {
-    /// Open GPIOs + SPI0 for a seed descriptor (v1 `module_init` pins/SPI).
+    /// Open GPIOs + SPI0 for a seed descriptor.
     ///
     /// # Errors
     /// [`PanelError::Io`] when GPIO/SPI acquisition fails.
@@ -47,7 +47,7 @@ impl SpiHal {
         let dc = gpio.get(desc.pins.dc).map_err(io_err)?.into_output();
         let busy = gpio.get(desc.pins.busy).map_err(io_err)?.into_input();
         let mut power = gpio.get(desc.pins.power).map_err(io_err)?.into_output();
-        // v1 epdconfig.module_init: PWR_PIN = 1; stays powered for sleep.
+        // Hold the power pin high so the panel stays powered during sleep.
         power.set_high();
         reset.set_high();
         let spi = Spi::new(

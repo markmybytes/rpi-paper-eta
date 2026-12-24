@@ -1,4 +1,6 @@
-//! `4.2b_V2` 400x300 black+red - DATA driver: SSD16xx-class dual channel (v1: `epd_lib/epd4in2b_V2.py`).
+//! `4.2b_V2` 400x300 black+red - DATA driver: `SSD16xx`-class dual channel.
+//! Provenance: Waveshare reference driver `epd4in2b_V2.py` and the `SSD16xx`
+//! controller datasheet.
 //!
 //! Commands: black plane on `0x10`, red plane on `0x13`, refresh `0x12`
 //! followed by `ReadBusy`. Non-partial (`PartialCapability::None`).
@@ -9,9 +11,8 @@ use crate::panel::drivers::hal::{BusyLevel, BusyPolicy, Hal};
 use crate::panel::drivers::{descriptor, probe_of, validate_frame, wire_image};
 use crate::panel::{PanelBackend, PanelError, PanelProbe};
 
-/// v1 `ReadBusy`: sends `0x71`, then `while digital_read(busy) == 0` re-sends
-/// `0x71` with `delay_ms(20)`. So LOW means busy and the poll command is
-/// `0x71`.
+/// Busy wait: send `0x71` `GET_STATUS`, then while the busy pin reads low
+/// re-send `0x71` every 20 ms. LOW means busy and the poll command is `0x71`.
 pub const BUSY_POLICY: BusyPolicy = BusyPolicy {
     busy_level: BusyLevel::Low,
     poll_command: Some(0x71),
@@ -138,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn full_refresh_starts_with_v1_init_prefix() {
+    fn epd4in2b_v2_full_refresh_starts_with_init_prefix() {
         let mut drv = Epd4in2bV2::new(NoopHal::new());
         drv.full_refresh(&dual_frame()).unwrap();
         let commands = drv.hal().commands();
@@ -182,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn busy_polarity_is_low_with_0x71_poll_as_in_v1() {
+    fn epd4in2b_v2_busy_polarity_is_low_with_0x71_poll() {
         assert_eq!(BUSY_POLICY.busy_level, BusyLevel::Low);
         assert_eq!(BUSY_POLICY.poll_command, Some(0x71));
         let mut drv = Epd4in2bV2::new(NoopHal::new());
@@ -194,13 +195,13 @@ mod tests {
     }
 
     #[test]
-    fn getbuffer_polarity_matches_v1_hand_case_both_channels() {
+    fn epd4in2b_v2_getbuffer_polarity_inks_clear_bits_both_channels() {
         let mut frame = dual_frame();
         frame.set(Channel::Black, 1, 0, true).unwrap(); // frame 0x40
         frame.set(Channel::Red, 2, 0, true).unwrap(); // frame 0x20
         let black = wire_image(&frame, Channel::Black).unwrap();
         let red = wire_image(&frame, Channel::Red).unwrap();
-        // v1 getbuffer: 0xFF, clear mask -> black 0xBF, red 0xDF.
+        // Wire buffer starts 0xFF, ink clears bits -> black 0xBF, red 0xDF.
         assert_eq!(black[0], 0xBF);
         assert_eq!(red[0], 0xDF);
         assert_eq!(black.len(), 400 / 8 * 300);

@@ -1,20 +1,20 @@
 //! Hardware abstraction for the seed drivers: the only surface that touches
-//! pins/SPI. `NoopHal` records the exact command/data stream so v1 command
-//! parity is executable on the host; `panel::spi::SpiHal` (Linux) is the real
-//! rppal implementation.
+//! pins/SPI. `NoopHal` records the exact command/data stream so driver
+//! sequences are executable on the host; `panel::spi::SpiHal` (Linux) is the
+//! real rppal implementation.
 
 use crate::panel::PanelError;
 
-/// Which pin level means "panel busy" in a driver's v1 `ReadBusy`.
+/// Which pin level means "panel busy" for a driver's busy-wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusyLevel {
     High,
     Low,
 }
 
-/// Per-driver busy-wait shape, ported from v1 `ReadBusy`:
+/// Per-driver busy-wait shape:
 /// - `busy_level`: sampled level that means busy;
-/// - `poll_command`: command re-issued around samples (v1 `0x71` `GET_STATUS`);
+/// - `poll_command`: command re-issued around samples (`0x71` `GET_STATUS`);
 /// - `poll_delay_ms`: delay between samples;
 /// - `timeout_ms`: upper bound before [`PanelError::BusyTimeout`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct BusyPolicy {
 /// Hardware abstraction: pins + SPI + timing only. Every method is fallible
 /// so a real backend can surface I/O failures without panicking.
 pub trait Hal {
-    /// v1 `reset()`: RST high 200 ms, low `low_ms`, high 200 ms.
+    /// Reset pulse: RST high 200 ms, low `low_ms`, high 200 ms.
     ///
     /// # Errors
     /// Backend pin failures.
@@ -43,7 +43,7 @@ pub trait Hal {
     /// # Errors
     /// Backend SPI/GPIO failures.
     fn data(&mut self, bytes: &[u8]) -> Result<(), PanelError>;
-    /// Wait until the busy pin releases, honouring the driver's v1 policy.
+    /// Wait until the busy pin releases, honouring the driver's policy.
     ///
     /// # Errors
     /// [`PanelError::BusyTimeout`] or backend I/O failures.
@@ -84,8 +84,8 @@ impl NoopHal {
         &self.events
     }
 
-    /// Recorded command bytes in order (includes `ReadBusy` poll commands,
-    /// exactly as v1 `send_command` would have put them on the wire).
+    /// Recorded command bytes in order (includes busy-poll commands such as
+    /// `0x71`, exactly as sent on the wire).
     #[must_use]
     pub fn commands(&self) -> Vec<u8> {
         self.events
@@ -162,7 +162,7 @@ impl Hal for NoopHal {
     }
 
     fn busy_wait(&mut self, policy: BusyPolicy) -> Result<(), PanelError> {
-        // v1 polled drivers re-issue GET_STATUS (0x71) before sampling.
+        // Polled drivers re-issue GET_STATUS (0x71) before sampling.
         if let Some(cmd) = policy.poll_command {
             self.events.push(HalEvent::Command(cmd));
         }

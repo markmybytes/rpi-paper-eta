@@ -11,8 +11,8 @@
 //! |               |           |          |         | 2026-12-22 (rework note |
 //! |               |           |          |         | below, M3 T3.1)         |
 //! | epd3in7       | 480x280   | black    | no*     | **hook** (mode regs +  |
-//! |               |           |          |         | 4-gray LUTs; v1 partial |
-//! |               |           |          |         | is implemented but      |
+//! |               |           |          |         | 4-gray LUTs; partial    |
+//! |               |           |          |         | implemented but         |
 //! |               |           |          |         | advertised only after   |
 //! |               |           |          |         | hardware verification)  |
 //! | epd1in02      | 80x128    | black    | yes     | **hook** (Pervasive-   |
@@ -20,17 +20,16 @@
 //! |               |           |          |         | full/partial LUT regs) |
 //! | `epd4in2b_V2`   | 400x300   | black+red | no     | data (SSD16xx-class)   |
 //!
-//! \* epd3in7 partial exists in v1 only via 4-gray mode juggling; v2 keeps
-//! it non-partial until hardware says otherwise.
+//! \* epd3in7 partial runs through 4-gray mode juggling; keep the descriptor
+//! non-partial until hardware verification says otherwise.
 //!
 //! Data-driven drivers are fully expressible as descriptor tables; the two
 //! hook drivers keep a Rust `RefreshStrategy` code hook (trait lands in M3
 //! T3.1 — this module only pins the enum so the split is visible at the
 //! type level today).
 //!
-//! Board wiring (from v1 epdconfig, Waveshare HAT, identical across the
-//! seed set): RST 17, DC 25, CS 8, BUSY 24, PWR 18; SPI bus 0 device 0,
-//! 4 MHz, mode 0.
+//! Board wiring (Waveshare HAT, identical across the seed set): RST 17,
+//! DC 25, CS 8, BUSY 24, PWR 18; SPI bus 0 device 0, 4 MHz, mode 0.
 
 use super::frame::Channel;
 
@@ -102,8 +101,7 @@ pub struct PanelDescriptor {
 
 use std::sync::LazyLock;
 
-/// The 5 seed drivers ported from v1 (spec §5); the 52 dead v1 drivers are
-/// deliberately not carried.
+/// The 5 supported panel descriptors (spec §5).
 #[must_use]
 pub fn seed_registry() -> &'static [PanelDescriptor] {
     use Channel::Black;
@@ -183,7 +181,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seed_registry_is_the_parity_five() {
+    fn seed_registry_contains_the_five_supported_panels() {
         let ids: Vec<String> = seed_registry().iter().map(|d| d.id.0.clone()).collect();
         assert_eq!(
             ids,
@@ -206,7 +204,7 @@ mod tests {
         assert_eq!(get("epd4in2b_V2").strategy, Strategy::DataDriven);
         assert_eq!(get("epd3in7").strategy, Strategy::HookDriven);
         assert_eq!(get("epd1in02").strategy, Strategy::HookDriven);
-        // epd1in02 partial needs the previous frame (v1 DisplayPartial semantics)
+        // epd1in02 partial needs the previous frame in RAM command 0x10
         assert!(matches!(
             get("epd1in02").partial,
             PartialCapability::RamWindow {

@@ -2,7 +2,7 @@
 //! islands, fluent i18n (en + `zh_Hant_HK`). The WEB lane owns this tree;
 //! the DAEMON lane owns `src/daemon.rs` and hands over [`WebDeps`].
 //!
-//! Feature set (v1 parity + redesigns per plan T4.1-T4.3): bookmarks and
+//! Feature set (T4.1-T4.3): bookmarks and
 //! groups CRUD, schedules with the redesigned cron picker (semantic
 //! selector, stores a plain 5-field cron string), panel configuration,
 //! manual refresh, refresh logs, screen-dump gallery, status page

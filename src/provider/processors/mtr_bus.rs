@@ -1,5 +1,5 @@
 //! MTR bus processor (platform list; upstream broken — health-down surfaced
-//! by the transport layer, processor still ports v1 semantics).
+//! by the transport layer, processor still applies its normal rules).
 
 use super::{
     EtaQuery, ProcessorError, clock_hhmm, clock_plus_minutes, error_row, secs_to_minutes_clamped,
@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// Normalize an MTR bus `getSchedule` payload into `Eta` rows.
 ///
-/// Ported v1/hkbus rules: `routeStatusRemarkTitle` maps non-service hours to
+/// Rules: `routeStatusRemarkTitle` maps non-service hours to
 /// `eos`; per-stop rows; `arrivalTimeInSecond == "108000"` falls back to
 /// `departureTimeInSecond`; text with digits gives minutes, otherwise
 /// arriving; `busLocation.longitude == 0` marks scheduled.

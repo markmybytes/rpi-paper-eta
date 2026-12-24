@@ -9,7 +9,7 @@ use serde_json::Value;
 
 /// Normalize an MTR `getSchedule.php` payload into `Eta` rows.
 ///
-/// Ported v1 rules: `inbound`→UP / `outbound`→DOWN; status 0 with
+/// Rules: `inbound`→UP / `outbound`→DOWN; status 0 with
 /// "suspended" message is an api-error, with `url` is `ss-effect`; missing
 /// direction is `empty`; arriving threshold 90 s; `plat` becomes extras.
 ///
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn direction_map_ports_v1() {
+    fn inbound_maps_to_up_and_outbound_to_down() {
         let p = json!({
             "status": 1,
             "curr_time": "2026-12-22 22:00:00",

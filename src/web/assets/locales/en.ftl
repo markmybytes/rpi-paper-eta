@@ -1,7 +1,6 @@
-# English UI strings (T4.2). Vocabulary ported from the v1 gettext corpus
-# (paper_eta/translations/en/LC_MESSAGES/messages.po); new ids for the
-# redesigned cron picker and the status page. Every user-visible web string
-# lives here — templates only reference ids (spec §10).
+# English UI strings (T4.2). Includes ids for the cron picker and the
+# status page. Every user-visible web string lives here — templates only
+# reference ids (spec §10).
 
 app-title = Paper ETA
 nav-home = Home

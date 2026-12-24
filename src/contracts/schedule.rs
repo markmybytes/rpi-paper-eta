@@ -1,5 +1,5 @@
-//! SQLite data model types (plan T0.2, spec §9). Fresh schema, no
-//! migrations: a schema change is a rebuild (clean cut).
+//! SQLite data model types (plan T0.2, spec §9). First run starts with an
+//! empty database; there is no migration path, so a schema change is a rebuild.
 //!
 //! These structs are the *storage contract*; the `storage` module maps them
 //! to rows. `cron` is stored as the plain 5-field string and validated at
@@ -8,8 +8,8 @@
 use super::eta::{EtaFormat, Transport};
 use super::panel::PanelId;
 
-/// Bookmark identity, unchanged shape from v1 (spec §7): explicit, no merged
-/// route identity, no cross-operator joins.
+/// Bookmark identity (spec §7): explicit, no merged route identity, no
+/// cross-operator joins.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BookmarkKey {
     pub transport: Transport,
@@ -99,21 +99,21 @@ pub struct Schedule {
     pub cron: String,
     /// Human-readable display name for the schedule list / cron picker;
     /// `None` falls back to the cron string (M0 design review finding 3 —
-    /// schema has no migrations, so it lands now).
+    /// schema is created fresh on first run, so it lands now).
     pub name: Option<String>,
     pub group_id: Option<i64>,
     pub eta_format: EtaFormat,
     pub layout: Layout,
     pub is_partial: bool,
-    /// Partial N times then full (v1 semantic; spec §5).
+    /// Partial N-1 times then one full refresh to control ghosting (spec §5).
     pub partial_cycle: u32,
     pub enabled: bool,
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
 }
 
-/// Refresh log row (spec §9: 120-row cap, trim-60 overflow — v1 semantic
-/// kept; enforced by storage, not here).
+/// Refresh log row (spec §9: 120-row cap, trim-60 overflow on insert;
+/// enforced by storage, not here).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RefreshLog {
     pub id: i64,

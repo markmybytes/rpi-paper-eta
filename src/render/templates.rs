@@ -19,7 +19,7 @@
 //! | square (~1:1) | 400x300 (`epd4in2b_V2`), 200x200 (`epd1in54`) | 4 | `Ellipsis` | `[Black]` (`square.mixed`: `[Black, Red]`) |
 //! | tall (<0.7:1) | 80x128 (`epd1in02`) | 3 | `DropRow` | `[Black]` |
 //!
-//! Rationale: wide has the horizontal room for v1's `row_6_eta_*` density
+//! Rationale: wide has the horizontal room for 6-row ETA density
 //! (6 rows; 38px row budget fits title + strip in 280px); square gives up
 //! two rows so row height stays legible at 200x200; tall (80x128) drops
 //! excess rows at model construction (`DropRow` is enforced in
@@ -217,7 +217,7 @@ pub fn canonical() -> Vec<Template> {
     ]
 }
 
-/// The full-screen hard-failure template (v1 behavior, spec §6/§7):
+/// The full-screen hard-failure template (spec §6/§7):
 /// centered bilingual no-data block, black channel only.
 #[must_use]
 pub fn error_template() -> Template {

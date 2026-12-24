@@ -1,7 +1,7 @@
 //! SQLite backend for [`Storage`] (plan T0.5, spec §9).
 //!
-//! Fresh schema, no migrations. WAL mode + a 5 s `busy_timeout` are set at
-//! open so web reads never error while a tick writes.
+//! First run starts with an empty database. WAL mode + a 5 s `busy_timeout`
+//! are set at open so web reads never error while a tick writes.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -460,10 +460,9 @@ impl Storage for SqliteStorage {
         Ok(())
     }
 
-    /// Appends a row and applies the v1 purge semantic (`purge_logs` in
-    /// `paper_eta/src/database.py:161`): after the insert, if the table holds
-    /// more than 120 rows, delete the oldest 60. The table therefore
-    /// oscillates 121 -> 61 -> ... -> 121, not a flat 120-row cap.
+    /// Appends a row, then if the table holds more than 120 rows deletes the
+    /// oldest 60. The table therefore oscillates 121 -> 61 -> ... -> 121,
+    /// not a flat 120-row cap.
     fn append_refresh_log(&mut self, log: &RefreshLog) -> Result<i64, StorageError> {
         let created_at = log.created_at.unwrap_or_else(now_unix);
         let conn = self.conn_mut()?;

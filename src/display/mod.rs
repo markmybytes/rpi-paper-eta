@@ -284,11 +284,12 @@ struct Envelope {
     ack: Option<oneshot::Sender<()>>,
 }
 
-/// Pure partial-cycle arithmetic (spec §5, v1 semantic).
+/// Pure partial-cycle arithmetic (spec §5).
 ///
 /// Returns the refresh kind for this render and the new consecutive-partial
-/// count: schedule switch forces full, `partial_cycle = N` yields N-1
-/// partials then one full. `N <= 1` or `is_partial == false` is always full.
+/// count: schedule switch forces full, then `partial_cycle = N` yields N-1
+/// partials followed by one full refresh to control ghosting. `N <= 1` or
+/// `is_partial == false` is always full.
 #[must_use]
 pub fn next_refresh_kind(
     schedule_id: i64,

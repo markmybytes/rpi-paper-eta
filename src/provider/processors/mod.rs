@@ -43,7 +43,7 @@ pub struct EtaQuery {
     pub circular: bool,
 }
 
-/// Route direction (inbound/outbound, v1 `Direction` enum).
+/// Route direction (inbound/outbound).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Direction {
     #[default]
@@ -87,7 +87,7 @@ impl Direction {
         }
     }
 
-    /// MTR heavy rail bound map ported from v1 (`inbound`→UP, `outbound`→DOWN).
+    /// MTR heavy rail bound map (`inbound`→UP, `outbound`→DOWN).
     #[must_use]
     pub(crate) fn mtr_bound(self) -> &'static str {
         match self {

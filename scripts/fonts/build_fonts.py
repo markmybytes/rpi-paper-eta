@@ -39,15 +39,15 @@ SOURCE_CACHE_DIR = Path(tempfile.gettempdir()) / "paper-eta-font-cache"
 SOURCE_CACHE_FILE = SOURCE_CACHE_DIR / "NotoSansTC-variable.ttf"
 
 KMB_STOPS_URL = "https://data.etabus.gov.hk/v1/transport/kmb/stop/"
-# api.py has no bulk CTB stop-list endpoint (only per-stop details), so no CTB
-# stop names are harvested. See fonts/README.md coverage note.
+# The Citybus API has no bulk CTB stop-list endpoint (only per-stop details),
+# so no CTB stop names are harvested. See fonts/README.md coverage note.
 
 STATUS_CHARS = (
     "班次即將到站預定班次尾班車已過暫無班次系統錯誤特別班次分鐘分鐘前到站"
     "即將號碼往方向及斜體逗號路綫線路未有資料"
 )
 
-# Ranges scanned from v1 translations/templates and transit text.
+# Ranges covering the UI strings and transit text rendered on the panel.
 CJK_RANGES = (
     (0x3000, 0x303F),  # CJK symbols and punctuation
     (0x3400, 0x4DBF),  # CJK extension A
