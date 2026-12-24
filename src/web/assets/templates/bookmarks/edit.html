@@ -1,0 +1,10 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ t["edit"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["edit"] }}</h1>
+  <a class="act" href="/bookmarks">{{ t["cancel"] }}</a>
+</header>
+<p class="hint">{{ t["new-bookmark-help"] }}</p>
+{% include "bookmarks/_form.html" %}
+{% endblock %}

@@ -1,7 +1,7 @@
 //! Route handlers (M4 web lane owns). T4.1: bookmarks/groups CRUD,
 //! schedules with the redesigned cron picker, panel config, manual refresh,
-//! refresh logs, screen-dump gallery, status page. T4.3: every core flow is
-//! a plain POST/GET form — JS islands only enhance.
+//! refresh logs, screen-dump gallery, status page. Datastar requests receive
+//! SSE patch-elements; plain POSTs keep 303 redirects.
 //!
 //! Reads go through `WebDeps.storage` (the frozen seam); writes and the
 //! refresh-log listing go through the web lane's own SQLite connection (see
@@ -10,12 +10,14 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Router};
+use datastar::prelude::{DatastarEvent, ElementPatchMode, PatchElements};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -31,7 +33,7 @@ use crate::storage::Storage;
 use crate::web::cron::{self, CronMode, CronPicker};
 use crate::web::i18n::{LANG_COOKIE, locale_from_cookie};
 use crate::web::preview;
-use crate::web::templates::{APP_CSS, APP_JS};
+use crate::web::templates::{APP_CSS, DATASTAR_JS, DEV_ASSETS, dev_css};
 use crate::web::{AppState, TickReport, WebError};
 
 use crate::config::{Config, ConfigError};
@@ -41,6 +43,9 @@ const NOTICE_REFRESH_QUEUED: &str = "refresh-queued";
 const NOTICE_REFRESH_UNWIRED: &str = "refresh-unwired";
 const NOTICE_CONFIG_SAVED: &str = "config-saved";
 
+/// Datastar marks its own requests with this header (SDK sends `Datastar-Request: true`).
+const DATASTAR_REQUEST: &str = "datastar-request";
+
 /// `/` route value that means "the global refresh button" (spec §9: manual
 /// refreshes log with `schedule_id = NULL`).
 const GLOBAL_REFRESH_ID: i64 = 0;
@@ -49,7 +54,8 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/assets/app.css", get(asset_css))
-        .route("/assets/app.js", get(asset_js))
+        .route("/assets/datastar.js", get(asset_datastar_js))
+        .route("/status/events", get(status_events))
         .route("/healthz", get(healthz))
         .route("/lang", get(lang_switch))
         .route("/cron/preview", get(cron_preview))
@@ -104,6 +110,17 @@ fn locale_for(state: &AppState, headers: &HeaderMap) -> Locale {
 fn request_path(uri: &Uri) -> String {
     uri.path_and_query()
         .map_or_else(|| uri.path().to_owned(), |pq| pq.as_str().to_owned())
+}
+
+/// HTML-attribute-safe JSON for `data-signals` (minijinja's `tojson` filter
+/// needs the optional `json` feature, which this binary does not enable).
+fn html_attr_json(value: &Value) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_default()
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Tiny percent-encoder for the `back=` link. `/` is encoded so the value
@@ -177,10 +194,11 @@ fn base_ctx(state: &AppState, locale: Locale, path: &str, extra: &Value) -> Valu
         "path": path,
         "nav": nav,
         "langswitch": langswitch,
-        "autorefresh": false,
         "stale": false,
         "clock_label": clock_label,
         "panel_label": panel_label,
+        "dev_assets": DEV_ASSETS,
+        "dev_css": dev_css(),
     });
     if let (Some(base), Some(add)) = (ctx.as_object_mut(), extra.as_object()) {
         for (key, value) in add {
@@ -194,15 +212,75 @@ fn base_ctx(state: &AppState, locale: Locale, path: &str, extra: &Value) -> Valu
 /// Owned values (json! literals at every call site) read clearer than refs.
 #[allow(clippy::needless_pass_by_value)]
 fn render(state: &AppState, locale: Locale, name: &str, extra: Value) -> Response {
-    let ctx = base_ctx(state, locale, extra["path"].as_str().unwrap_or("/"), &extra);
-    match state.env.get_template(name) {
-        Ok(template) => match template.render(minijinja::Value::from_serialize(&ctx)) {
-            Ok(body) => Html(body).into_response(),
-            Err(err) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, format!("render: {err}")).into_response()
-            }
-        },
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "template missing").into_response(),
+    match render_body(state, locale, name, &extra) {
+        Ok(body) => Html(body).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
+}
+
+fn render_body(
+    state: &AppState,
+    locale: Locale,
+    name: &str,
+    extra: &Value,
+) -> Result<String, String> {
+    let ctx = base_ctx(state, locale, extra["path"].as_str().unwrap_or("/"), extra);
+    let template = state
+        .env
+        .get_template(name)
+        .map_err(|_| String::from("template missing"))?;
+    template
+        .render(minijinja::Value::from_serialize(&ctx))
+        .map_err(|err| format!("render: {err}"))
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn render_fragment(state: &AppState, locale: Locale, name: &str, extra: Value) -> String {
+    render_body(state, locale, name, &extra).unwrap_or_else(|err| format!("render: {err}"))
+}
+
+fn is_datastar(headers: &HeaderMap) -> bool {
+    headers.contains_key(DATASTAR_REQUEST)
+}
+
+fn patch_event(elements: String, selector: &str, mode: ElementPatchMode) -> DatastarEvent {
+    PatchElements::new(elements)
+        .selector(selector)
+        .mode(mode)
+        .into_datastar_event()
+}
+
+fn notice_event(state: &AppState, locale: Locale, notice: Option<&str>) -> DatastarEvent {
+    let body = render_fragment(
+        state,
+        locale,
+        "components/notice.html",
+        json!({ "notice": notice }),
+    );
+    patch_event(body, "#notice", ElementPatchMode::Inner)
+}
+
+fn sse_response(events: &[DatastarEvent]) -> Response {
+    let body: String = events.iter().map(ToString::to_string).collect();
+    (
+        [
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+fn mutation_response(
+    headers: &HeaderMap,
+    redirect: &str,
+    sse: impl FnOnce() -> Response,
+) -> Response {
+    if is_datastar(headers) {
+        sse()
+    } else {
+        Redirect::to(redirect).into_response()
     }
 }
 
@@ -210,7 +288,7 @@ fn error_page(state: &AppState, locale: Locale, status: StatusCode, title_id: &s
     let body = render(
         state,
         locale,
-        "error.html",
+        "errors/not_found.html",
         json!({ "path": "/", "title": state.i18n.tr(locale, title_id, &[]) }),
     );
     (status, body).into_response()
@@ -474,7 +552,7 @@ async fn index(State(state): State<Arc<AppState>>, headers: HeaderMap, uri: Uri)
     render(
         &state,
         locale,
-        "home.html",
+        "index.html",
         json!({
             "path": request_path(&uri),
             "logs": logs,
@@ -506,10 +584,10 @@ async fn asset_css() -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], APP_CSS).into_response()
 }
 
-async fn asset_js() -> Response {
+async fn asset_datastar_js() -> Response {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        APP_JS,
+        DATASTAR_JS,
     )
         .into_response()
 }
@@ -544,7 +622,45 @@ async fn lang_switch(Query(query): Query<HashMap<String, String>>) -> Response {
     response
 }
 
-async fn cron_preview(Query(query): Query<HashMap<String, String>>) -> Response {
+async fn cron_preview(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let locale = locale_for(&state, &headers);
+    if is_datastar(&headers) {
+        let signals = query
+            .get("datastar")
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            .unwrap_or(Value::Null);
+        let form = schedule_form_from_signals(&signals);
+        let (cron_display, next_run, error) = match cron::compose(&form.picker()) {
+            Ok(expr) => match cron::validate(&expr) {
+                Ok(valid) => (valid.clone(), cron::next_run(&valid), None),
+                Err(detail) => (
+                    String::new(),
+                    None,
+                    Some(
+                        state
+                            .i18n
+                            .tr(locale, "invalid-cron", &[("detail", &detail)]),
+                    ),
+                ),
+            },
+            Err(field) => (
+                String::new(),
+                None,
+                Some(state.i18n.tr(locale, &field, &[])),
+            ),
+        };
+        let body = render_fragment(
+            &state,
+            locale,
+            "schedules/_cron_preview.html",
+            json!({ "cron_display": cron_display, "next_run": next_run, "error": error }),
+        );
+        return sse_response(&[patch_event(body, "#cron-preview", ElementPatchMode::Inner)]);
+    }
     let Some(expr) = query.get("cron") else {
         return (StatusCode::BAD_REQUEST, "missing cron").into_response();
     };
@@ -556,6 +672,37 @@ async fn cron_preview(Query(query): Query<HashMap<String, String>>) -> Response 
         .into_response(),
         Err(detail) => axum::Json(json!({ "error": detail })).into_response(),
     }
+}
+
+fn schedule_form_from_signals(signals: &Value) -> ScheduleForm {
+    let text = |key: &str| -> String {
+        signals
+            .get(key)
+            .map_or_else(String::new, |value| match value {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            })
+    };
+    let mut form = ScheduleForm::empty();
+    form.mode = text("mode");
+    form.every_n = text("everyN");
+    form.at_minute = text("atMinute");
+    form.hour = text("hour");
+    form.minute = text("minute");
+    form.custom = text("custom");
+    form.weekday = signals
+        .get("weekday")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |days| {
+            days.iter()
+                .map(|value| match value {
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                })
+                .collect()
+        });
+    form
 }
 
 async fn preview_png(State(state): State<Arc<AppState>>) -> Response {
@@ -619,12 +766,16 @@ fn spawn_tick(state: &Arc<AppState>, schedule_id: i64) -> bool {
     true
 }
 
-async fn refresh_all(State(state): State<Arc<AppState>>) -> Response {
-    if spawn_tick(&state, GLOBAL_REFRESH_ID) {
-        Redirect::to("/status?notice=refresh-queued").into_response()
+async fn refresh_all(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let locale = locale_for(&state, &headers);
+    let notice = if spawn_tick(&state, GLOBAL_REFRESH_ID) {
+        NOTICE_REFRESH_QUEUED
     } else {
-        Redirect::to("/status?notice=refresh-unwired").into_response()
-    }
+        NOTICE_REFRESH_UNWIRED
+    };
+    mutation_response(&headers, &format!("/status?notice={notice}"), || {
+        status_sse(&state, locale, Some(notice))
+    })
 }
 
 // ---------------------------------------------------------------- bookmarks
@@ -685,14 +836,29 @@ async fn bookmarks_list(
     uri: Uri,
 ) -> Response {
     let locale = locale_for(&state, &headers);
-    let bookmarks = match state.deps.storage.list_bookmarks(None) {
-        Ok(list) => list,
-        Err(err) => return read_failed(locale, err),
-    };
-    let mut groups = match state.deps.storage.list_groups() {
-        Ok(list) => list,
-        Err(err) => return read_failed(locale, err),
-    };
+    let mut ctx = bookmarks_list_ctx(&state, locale);
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(&uri)));
+    }
+    render(&state, locale, "bookmarks/index.html", ctx)
+}
+
+fn bookmarks_sse(state: &AppState, locale: Locale, notice: Option<&str>) -> Response {
+    let body = render_fragment(
+        state,
+        locale,
+        "bookmarks/_list.html",
+        bookmarks_list_ctx(state, locale),
+    );
+    sse_response(&[
+        patch_event(body, "#bookmarks", ElementPatchMode::Inner),
+        notice_event(state, locale, notice),
+    ])
+}
+
+fn bookmarks_list_ctx(state: &AppState, locale: Locale) -> Value {
+    let bookmarks = state.deps.storage.list_bookmarks(None).unwrap_or_default();
+    let mut groups = state.deps.storage.list_groups().unwrap_or_default();
     groups.sort_by_key(|g| g.id);
     let mut views: Vec<Value> = groups
         .iter()
@@ -712,19 +878,13 @@ async fn bookmarks_list(
         let group_id = view["id"].as_i64().unwrap_or(0);
         let mut rows: Vec<Value> = by_group.get(&group_id).map_or_else(Vec::new, |list| {
             list.iter()
-                .map(|b| bookmark_row(&state, locale, b))
+                .map(|b| bookmark_row(state, locale, b))
                 .collect()
         });
         rows.sort_by_key(|row| row["ordering"].as_i64().unwrap_or(0));
         view["bookmarks"] = json!(rows);
     }
-    let total = bookmarks.len();
-    render(
-        &state,
-        locale,
-        "bookmarks.html",
-        json!({ "path": request_path(&uri), "groups": views, "total": total }),
-    )
+    json!({ "groups": views, "total": bookmarks.len() })
 }
 
 fn bookmark_row(state: &AppState, locale: Locale, bookmark: &Bookmark) -> Value {
@@ -782,7 +942,7 @@ async fn bookmark_new(
         enabled: Some(String::from("1")),
         ..BookmarkForm::default()
     };
-    render(&state, locale, "bookmark_form.html", {
+    render(&state, locale, "bookmarks/new.html", {
         let mut ctx = bookmark_form_ctx(&state, locale, &form, &BTreeMap::new(), false);
         if let Some(obj) = ctx.as_object_mut() {
             obj.insert("path".to_owned(), json!(request_path(&uri)));
@@ -814,7 +974,7 @@ async fn bookmark_edit(
         locale: bookmark.key.locale.clone(),
         enabled: bookmark.enabled.then(|| String::from("1")),
     };
-    render(&state, locale, "bookmark_form.html", {
+    render(&state, locale, "bookmarks/edit.html", {
         let mut ctx = bookmark_form_ctx(&state, locale, &form, &BTreeMap::new(), true);
         if let Some(obj) = ctx.as_object_mut() {
             obj.insert("path".to_owned(), json!(request_path(&uri)));
@@ -862,7 +1022,7 @@ async fn bookmark_save(
     };
     if !errors.is_empty() {
         let ctx = bookmark_form_ctx(&state, locale, &form, &errors, form.id != 0);
-        let mut body = render(&state, locale, "bookmark_form.html", ctx);
+        let mut body = render(&state, locale, "bookmarks/_form.html", ctx);
         *body.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
         return body;
     }
@@ -906,11 +1066,13 @@ async fn bookmark_save(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .upsert_bookmark(&bookmark)
     {
-        Ok(_) => Redirect::to("/bookmarks?notice=saved").into_response(),
+        Ok(_) => mutation_response(&headers, "/bookmarks?notice=saved", || {
+            bookmarks_sse(&state, locale, Some(NOTICE_SAVED))
+        }),
         Err(err) => {
             errors.insert("transport", err.to_string());
             let ctx = bookmark_form_ctx(&state, locale, &form, &errors, form.id != 0);
-            let mut body = render(&state, locale, "bookmark_form.html", ctx);
+            let mut body = render(&state, locale, "bookmarks/_form.html", ctx);
             *body.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
             body
         }
@@ -930,7 +1092,9 @@ async fn bookmark_delete(
         .delete_bookmark(id)
     {
         Ok(()) | Err(crate::storage::StorageError::NotFound) => {
-            Redirect::to("/bookmarks").into_response()
+            mutation_response(&headers, "/bookmarks", || {
+                bookmarks_sse(&state, locale, None)
+            })
         }
         Err(err) => read_failed(locale, err),
     }
@@ -953,7 +1117,9 @@ async fn bookmark_toggle(
         .upsert_bookmark(&bookmark);
     match result {
         Ok(_) | Err(crate::storage::StorageError::NotFound) => {
-            Redirect::to("/bookmarks").into_response()
+            mutation_response(&headers, "/bookmarks", || {
+                bookmarks_sse(&state, locale, None)
+            })
         }
         Err(err) => read_failed(locale, err),
     }
@@ -961,6 +1127,7 @@ async fn bookmark_toggle(
 
 async fn bookmark_move(
     State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     uri: Uri,
     Path(id): Path<i64>,
 ) -> Response {
@@ -1006,7 +1173,10 @@ async fn bookmark_move(
     let mut moved = bookmark;
     moved.ordering = new_ordering;
     let _ = store.upsert_bookmark(&moved);
-    Redirect::to("/bookmarks").into_response()
+    let locale = locale_for(&state, &headers);
+    mutation_response(&headers, "/bookmarks", || {
+        bookmarks_sse(&state, locale, None)
+    })
 }
 
 // ---------------------------------------------------------------- groups
@@ -1021,10 +1191,17 @@ struct GroupForm {
 
 async fn groups_list(State(state): State<Arc<AppState>>, headers: HeaderMap, uri: Uri) -> Response {
     let locale = locale_for(&state, &headers);
-    let groups = match state.deps.storage.list_groups() {
-        Ok(list) => list,
-        Err(err) => return read_failed(locale, err),
-    };
+    let mut ctx = groups_list_ctx(&state);
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(&uri)));
+        obj.insert("form".to_owned(), json!({ "id": 0, "name": "" }));
+        obj.insert("errors".to_owned(), json!({}));
+    }
+    render(&state, locale, "groups/index.html", ctx)
+}
+
+fn groups_list_ctx(state: &AppState) -> Value {
+    let groups = state.deps.storage.list_groups().unwrap_or_default();
     let bookmarks = state.deps.storage.list_bookmarks(None).unwrap_or_default();
     let schedules = state.deps.storage.list_schedules().unwrap_or_default();
     let rows: Vec<Value> = groups
@@ -1038,17 +1215,15 @@ async fn groups_list(State(state): State<Arc<AppState>>, headers: HeaderMap, uri
             })
         })
         .collect();
-    render(
-        &state,
-        locale,
-        "groups.html",
-        json!({
-            "path": request_path(&uri),
-            "groups": rows,
-            "form": { "id": 0, "name": "" },
-            "errors": {},
-        }),
-    )
+    json!({ "groups": rows })
+}
+
+fn groups_sse(state: &AppState, locale: Locale, notice: Option<&str>) -> Response {
+    let body = render_fragment(state, locale, "groups/_list.html", groups_list_ctx(state));
+    sse_response(&[
+        patch_event(body, "#groups", ElementPatchMode::Inner),
+        notice_event(state, locale, notice),
+    ])
 }
 
 async fn groups_save(
@@ -1060,7 +1235,7 @@ async fn groups_save(
     let locale = locale_for(&state, &headers);
     let name = form.name.trim().to_owned();
     if name.is_empty() {
-        return Redirect::to("/groups").into_response();
+        return mutation_response(&headers, "/groups", || groups_sse(&state, locale, None));
     }
     let group = BookmarkGroup { id: form.id, name };
     match state
@@ -1069,13 +1244,15 @@ async fn groups_save(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .upsert_group(&group)
     {
-        Ok(_) => Redirect::to("/groups?notice=saved").into_response(),
+        Ok(_) => mutation_response(&headers, "/groups?notice=saved", || {
+            groups_sse(&state, locale, Some(NOTICE_SAVED))
+        }),
         Err(crate::storage::StorageError::UniqueName) => {
             let err = state.i18n.tr(locale, "duplicate-name", &[]);
             let mut body = render(
                 &state,
                 locale,
-                "groups.html",
+                "groups/index.html",
                 json!({
                     "path": request_path(&uri),
                     "groups": [],
@@ -1103,7 +1280,7 @@ async fn groups_delete(
         .delete_group(form.id);
     match result {
         Ok(()) | Err(crate::storage::StorageError::NotFound) => {
-            Redirect::to("/groups").into_response()
+            mutation_response(&headers, "/groups", || groups_sse(&state, locale, None))
         }
         Err(err) => read_failed(locale, err),
     }
@@ -1197,11 +1374,16 @@ async fn schedules_list(
     uri: Uri,
 ) -> Response {
     let locale = locale_for(&state, &headers);
-    let schedules = match state.deps.storage.list_schedules() {
-        Ok(list) => list,
-        Err(err) => return read_failed(locale, err),
-    };
-    let groups = schedule_labels(&state);
+    let mut ctx = schedules_list_ctx(&state, locale);
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(&uri)));
+    }
+    render(&state, locale, "schedules/index.html", ctx)
+}
+
+fn schedules_list_ctx(state: &AppState, locale: Locale) -> Value {
+    let schedules = state.deps.storage.list_schedules().unwrap_or_default();
+    let groups = schedule_labels(state);
     let rows: Vec<Value> = schedules
         .iter()
         .map(|s| {
@@ -1210,8 +1392,8 @@ async fn schedules_list(
                 "name": s.name,
                 "cron": s.cron,
                 "group_label": s.group_id.and_then(|id| groups.get(&id).cloned()).unwrap_or_default(),
-                "format_label": format_label(&state, locale, s.eta_format),
-                "layout_label": layout_label(&state, locale, &s.layout),
+                "format_label": format_label(state, locale, s.eta_format),
+                "layout_label": layout_label(state, locale, &s.layout),
                 "is_partial": s.is_partial,
                 "partial_label": s.partial_cycle.to_string(),
                 "next_run": cron::next_run(&s.cron).unwrap_or_else(|| state.i18n.tr(locale, "never-runs", &[])),
@@ -1219,12 +1401,20 @@ async fn schedules_list(
             })
         })
         .collect();
-    render(
-        &state,
+    json!({ "schedules": rows })
+}
+
+fn schedules_sse(state: &AppState, locale: Locale, notice: Option<&str>) -> Response {
+    let body = render_fragment(
+        state,
         locale,
-        "schedules.html",
-        json!({ "path": request_path(&uri), "schedules": rows }),
-    )
+        "schedules/_list.html",
+        schedules_list_ctx(state, locale),
+    );
+    sse_response(&[
+        patch_event(body, "#schedules", ElementPatchMode::Inner),
+        notice_event(state, locale, notice),
+    ])
 }
 
 fn schedule_form_ctx(
@@ -1285,6 +1475,15 @@ fn schedule_form_ctx(
         "layout_options": layout_options(state, locale, &layout),
         "cron_display": cron_display,
         "next_run": next_run,
+        "picker_signals": html_attr_json(&json!({
+            "mode": form.mode,
+            "everyN": form.every_n,
+            "atMinute": form.at_minute,
+            "hour": form.hour,
+            "minute": form.minute,
+            "custom": form.custom,
+            "weekday": picker.weekdays,
+        })),
     })
 }
 
@@ -1333,7 +1532,7 @@ async fn schedule_new(
     let form = default_schedule_form();
     let expr = cron::compose(&form.picker()).unwrap_or_default();
     let next = cron::next_run(&expr);
-    render(&state, locale, "schedule_form.html", {
+    render(&state, locale, "schedules/new.html", {
         let mut ctx = schedule_form_ctx(
             &state,
             locale,
@@ -1393,7 +1592,7 @@ async fn schedule_edit(
         partial_cycle: schedule.partial_cycle.to_string(),
         enabled: schedule.enabled.then(|| String::from("1")),
     };
-    render(&state, locale, "schedule_form.html", {
+    render(&state, locale, "schedules/edit.html", {
         let next = cron::next_run(&schedule.cron);
         let mut ctx = schedule_form_ctx(
             &state,
@@ -1495,7 +1694,7 @@ async fn schedule_save(
             &cron_expr,
             None,
         );
-        let mut body = render(&state, locale, "schedule_form.html", ctx);
+        let mut body = render(&state, locale, "schedules/_form.html", ctx);
         *body.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
         return body;
     }
@@ -1532,7 +1731,9 @@ async fn schedule_save(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .upsert_schedule(&schedule)
     {
-        Ok(_) => Redirect::to("/schedules?notice=saved").into_response(),
+        Ok(_) => mutation_response(&headers, "/schedules?notice=saved", || {
+            schedules_sse(&state, locale, Some(NOTICE_SAVED))
+        }),
         Err(err) => {
             errors.insert("cron", err.to_string());
             let ctx = schedule_form_ctx(
@@ -1544,7 +1745,7 @@ async fn schedule_save(
                 &schedule.cron,
                 None,
             );
-            let mut body = render(&state, locale, "schedule_form.html", ctx);
+            let mut body = render(&state, locale, "schedules/_form.html", ctx);
             *body.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
             body
         }
@@ -1564,7 +1765,9 @@ async fn schedule_delete(
         .delete_schedule(id);
     match result {
         Ok(()) | Err(crate::storage::StorageError::NotFound) => {
-            Redirect::to("/schedules").into_response()
+            mutation_response(&headers, "/schedules", || {
+                schedules_sse(&state, locale, None)
+            })
         }
         Err(err) => read_failed(locale, err),
     }
@@ -1591,18 +1794,28 @@ async fn schedule_toggle(
         .upsert_schedule(schedule);
     match result {
         Ok(_) | Err(crate::storage::StorageError::NotFound) => {
-            Redirect::to("/schedules").into_response()
+            mutation_response(&headers, "/schedules", || {
+                schedules_sse(&state, locale, None)
+            })
         }
         Err(err) => read_failed(locale, err),
     }
 }
 
-async fn schedule_refresh(State(state): State<Arc<AppState>>, Path(id): Path<i64>) -> Response {
-    if spawn_tick(&state, id) {
-        Redirect::to("/status?notice=refresh-queued").into_response()
+async fn schedule_refresh(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let locale = locale_for(&state, &headers);
+    let notice = if spawn_tick(&state, id) {
+        NOTICE_REFRESH_QUEUED
     } else {
-        Redirect::to(&format!("/status?notice={NOTICE_REFRESH_UNWIRED}")).into_response()
-    }
+        NOTICE_REFRESH_UNWIRED
+    };
+    mutation_response(&headers, &format!("/status?notice={notice}"), || {
+        status_sse(&state, locale, Some(notice))
+    })
 }
 
 // ---------------------------------------------------------------- logs page
@@ -1638,7 +1851,7 @@ async fn logs_page(
     render(
         &state,
         locale,
-        "logs.html",
+        "logs/index.html",
         json!({
             "path": request_path(&uri),
             "rows": rows,
@@ -1712,7 +1925,7 @@ async fn dumps_page(State(state): State<Arc<AppState>>, headers: HeaderMap, uri:
     render(
         &state,
         locale,
-        "dumps.html",
+        "dumps/index.html",
         json!({ "path": request_path(&uri), "dumps": dumps }),
     )
 }
@@ -1748,8 +1961,17 @@ async fn status_page(
 ) -> Response {
     let locale = locale_for(&state, &headers);
     let notice = notice_from_query(&query);
+    let mut ctx = status_ctx(&state, locale);
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(&uri)));
+        obj.insert("notice".to_owned(), json!(notice));
+    }
+    render(&state, locale, "status/index.html", ctx)
+}
+
+fn status_ctx(state: &AppState, locale: Locale) -> Value {
     let display: DisplayState = state.deps.display.state();
-    let labels = schedule_labels(&state);
+    let labels = schedule_labels(state);
     let ledger = state
         .ledger
         .lock()
@@ -1770,23 +1992,48 @@ async fn status_page(
             })
         })
         .collect();
-    render(
+    json!({
+        "clock_sane": state.deps.scheduler.is_sane(),
+        "panel_id": display.panel_id.as_ref().map(|p| p.0.clone()),
+        "panel_ok": matches!(display.last_result, Some(Ok(()))),
+        "panel_error": display.last_result.as_ref().and_then(|r| r.as_ref().err()).cloned(),
+        "error_count": display.error_count,
+        "dedupe_hits": display.dedupe_hits,
+        "refresh_runs": runs,
+    })
+}
+
+fn status_sse(state: &AppState, locale: Locale, notice: Option<&str>) -> Response {
+    let body = render_fragment(
+        state,
+        locale,
+        "status/_status.html",
+        status_ctx(state, locale),
+    );
+    sse_response(&[
+        patch_event(body, "#status", ElementPatchMode::Inner),
+        notice_event(state, locale, notice),
+    ])
+}
+
+/// shortcut: emits one patch with `retry: 5000`; the client reconnects with
+/// `@get('/status/events', {retry: 'always', retryScaler: 1})` instead of a
+/// server-held stream; upgrade: add a stream combinator dep for a persistent
+/// 5 s server-side interval.
+async fn status_events(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let locale = locale_for(&state, &headers);
+    let body = render_fragment(
         &state,
         locale,
-        "status.html",
-        json!({
-            "path": request_path(&uri),
-            "autorefresh": true,
-            "notice": notice,
-            "clock_sane": state.deps.scheduler.is_sane(),
-            "panel_id": display.panel_id.as_ref().map(|p| p.0.clone()),
-            "panel_ok": matches!(display.last_result, Some(Ok(()))),
-            "panel_error": display.last_result.as_ref().and_then(|r| r.as_ref().err()).cloned(),
-            "error_count": display.error_count,
-            "dedupe_hits": display.dedupe_hits,
-            "refresh_runs": runs,
-        }),
-    )
+        "status/_status.html",
+        status_ctx(&state, locale),
+    );
+    let event = PatchElements::new(body)
+        .selector("#status")
+        .mode(ElementPatchMode::Inner)
+        .retry(Duration::from_secs(5))
+        .into_datastar_event();
+    sse_response(&[event])
 }
 
 // ---------------------------------------------------------------- panel
@@ -1905,18 +2152,34 @@ async fn panel_page(State(state): State<Arc<AppState>>, headers: HeaderMap, uri:
         |_| crate::config::PanelConfig::default(),
         |config| config.panel,
     );
-    render(
+    let mut ctx = panel_form_ctx(
         &state,
         locale,
-        "panel.html",
-        json!({
-            "path": request_path(&uri),
-            "panel_options": panel_options(&state, locale, &current.id),
-            "rotation_options": rotation_options(&state, locale, current.rotation),
-            "dry_run": current.dry_run,
-            "errors": {},
-        }),
-    )
+        &current.id,
+        current.rotation,
+        current.dry_run,
+        &json!({}),
+    );
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(&uri)));
+    }
+    render(&state, locale, "panel/index.html", ctx)
+}
+
+fn panel_form_ctx(
+    state: &AppState,
+    locale: Locale,
+    selected_id: &str,
+    rotation: u16,
+    dry_run: bool,
+    errors: &Value,
+) -> Value {
+    json!({
+        "panel_options": panel_options(state, locale, selected_id),
+        "rotation_options": rotation_options(state, locale, rotation),
+        "dry_run": dry_run,
+        "errors": errors,
+    })
 }
 
 fn rotation_options(state: &AppState, locale: Locale, selected: u16) -> Vec<Value> {
@@ -1976,7 +2239,25 @@ async fn panel_save(
     let tmp = std::path::PathBuf::from(tmp_os);
     match std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, &state.paths.config_path))
     {
-        Ok(()) => Redirect::to("/panel?notice=config-saved").into_response(),
+        Ok(()) => mutation_response(&headers, "/panel?notice=config-saved", || {
+            let form = render_fragment(
+                &state,
+                locale,
+                "panel/_form.html",
+                panel_form_ctx(
+                    &state,
+                    locale,
+                    &config.panel.id,
+                    config.panel.rotation,
+                    config.panel.dry_run,
+                    &json!({}),
+                ),
+            );
+            sse_response(&[
+                patch_event(form, "#panel-form", ElementPatchMode::Inner),
+                notice_event(&state, locale, Some(NOTICE_CONFIG_SAVED)),
+            ])
+        }),
         Err(err) => panel_save_error(&state, locale, &uri, &form, &errors, Some(err.to_string())),
     }
 }
@@ -2005,18 +2286,18 @@ fn panel_save_error(
         |_| crate::config::PanelConfig::default(),
         |config| config.panel,
     );
-    let mut body = render(
+    let mut ctx = panel_form_ctx(
         state,
         locale,
-        "panel.html",
-        json!({
-            "path": request_path(uri),
-            "panel_options": panel_options(state, locale, &current.id),
-            "rotation_options": rotation_options(state, locale, form.rotation.trim().parse().unwrap_or(0)),
-            "dry_run": form.dry_run.is_some(),
-            "errors": error_values,
-        }),
+        &current.id,
+        form.rotation.trim().parse().unwrap_or(0),
+        form.dry_run.is_some(),
+        &json!(error_values),
     );
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("path".to_owned(), json!(request_path(uri)));
+    }
+    let mut body = render(state, locale, "panel/index.html", ctx);
     *body.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
     body
 }
@@ -2251,42 +2532,131 @@ mod tests {
         .unwrap();
     }
 
-    // -- no-JS pass (T4.3) ------------------------------------------------
+    fn post_form_datastar(url: &str, fields: &[(&str, &str)]) -> (u16, String, Option<String>) {
+        let body = fields
+            .iter()
+            .map(|(k, v)| format!("{k}={}", url_encode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut res = agent()
+            .post(url)
+            .header(DATASTAR_REQUEST, "true")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .send(body.as_str())
+            .unwrap();
+        let content_type = res
+            .headers()
+            .get("content-type")
+            .map_or_default(|v| v.to_str().unwrap().to_owned());
+        (
+            res.status().as_u16(),
+            format!(
+                "{content_type}\n{}",
+                res.body_mut().read_to_string().unwrap()
+            ),
+            None,
+        )
+    }
+
+    // -- Datastar assets and SSE ------------------------------------------
 
     #[tokio::test]
-    async fn core_flows_are_plain_forms_without_js() {
-        let dir = temp_dir("nojs");
+    async fn datastar_js_is_served_with_javascript_content_type() {
+        let dir = temp_dir("datastar-js");
         let state = test_state(&dir);
         let base = serve(Arc::clone(&state));
-
-        for page in [
-            "/",
-            "/bookmarks",
-            "/groups",
-            "/schedules",
-            "/logs",
-            "/dumps",
-            "/status",
-            "/panel",
-        ] {
-            let (code, html) = get(&format!("{base}{page}"));
-            assert_eq!(code, 200, "{page}");
-            assert!(
-                !html.contains("<script src=\"http"),
-                "{page} loads no external script"
-            );
-        }
-        let (_, html) = get(&format!("{base}/bookmarks/new"));
+        let mut res = agent()
+            .get(&format!("{base}/assets/datastar.js"))
+            .call()
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 200);
         assert!(
-            html.contains("form method=\"post\" action=\"/bookmarks/save\""),
-            "bookmark create form is a plain POST"
+            res.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.contains("javascript")),
+            "datastar.js must be JavaScript"
         );
-        let (_, html) = get(&format!("{base}/schedules/new"));
-        assert!(html.contains("action=\"/schedules/save\""));
-        let (_, html) = get(&format!("{base}/"));
-        assert!(html.contains("action=\"/refresh\""));
-        let (_, html) = get(&format!("{base}/panel"));
-        assert!(html.contains("action=\"/panel/save\""));
+        let body = res.body_mut().read_to_string().unwrap();
+        assert!(body.starts_with("// Datastar"), "{body}");
+        assert_eq!(get_status(&format!("{base}/assets/app.js")), 404);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn status_events_returns_event_stream() {
+        let dir = temp_dir("status-sse");
+        let state = test_state(&dir);
+        let base = serve(Arc::clone(&state));
+        let mut res = agent()
+            .get(&format!("{base}/status/events"))
+            .header(DATASTAR_REQUEST, "true")
+            .call()
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 200);
+        assert!(
+            res.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.contains("text/event-stream"))
+        );
+        let body = res.body_mut().read_to_string().unwrap();
+        assert!(body.contains("event: datastar-patch-elements"), "{body}");
+        assert!(body.contains("data: selector #status"), "{body}");
+        assert!(body.contains("retry: 5000"), "{body}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn datastar_save_patches_row_fragment() {
+        let dir = temp_dir("ds-save");
+        let state = test_state(&dir);
+        let base = serve(Arc::clone(&state));
+        let (code, body, _) = post_form_datastar(
+            &format!("{base}/bookmarks/save"),
+            &[
+                ("transport", "kmb"),
+                ("route_no", "1A"),
+                ("direction", "0"),
+                ("service_type", "1"),
+                ("stop_id", "S1"),
+                ("locale", "en"),
+                ("enabled", "1"),
+            ],
+        );
+        assert_eq!(code, 200, "{body}");
+        assert!(body.starts_with("text/event-stream"), "{body}");
+        assert!(body.contains("event: datastar-patch-elements"), "{body}");
+        assert!(body.contains("data: selector #bookmarks"), "{body}");
+        assert!(body.contains("id=\"b-"), "{body}");
+        assert!(body.contains("1A"), "{body}");
+        assert!(body.contains("data: selector #notice"), "{body}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cron_preview_with_header_patches_preview() {
+        let dir = temp_dir("ds-cron");
+        let state = test_state(&dir);
+        let base = serve(Arc::clone(&state));
+        let signals = url_encode(&json!({"mode": "minutes", "everyN": "5"}).to_string());
+        let mut res = agent()
+            .get(&format!("{base}/cron/preview?datastar={signals}"))
+            .header(DATASTAR_REQUEST, "true")
+            .call()
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 200);
+        assert!(
+            res.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.contains("text/event-stream"))
+        );
+        let body = res.body_mut().read_to_string().unwrap();
+        let body = body.replace("&#x2f;", "/");
+        assert!(body.contains("event: datastar-patch-elements"), "{body}");
+        assert!(body.contains("data: selector #cron-preview"), "{body}");
+        assert!(body.contains("*/5 * * * *"), "{body}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2358,21 +2728,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Strip markup and non-visible `<style>`/`<script>` contents.
     fn strip_tags(html: &str) -> String {
         let mut out = String::new();
-        let mut depth = false;
-        for ch in html.chars() {
-            match ch {
-                '<' => {
-                    depth = true;
-                    out.push(' ');
+        let mut in_raw = false;
+        let mut chars = html.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '<' {
+                let mut tag = String::new();
+                for c in chars.by_ref() {
+                    if c == '>' {
+                        break;
+                    }
+                    tag.push(c);
                 }
-                '>' => {
-                    depth = false;
-                    out.push(' ');
+                let lower = tag.to_ascii_lowercase();
+                if lower.starts_with("style") || lower.starts_with("script") {
+                    in_raw = true;
+                } else if lower.starts_with("/style") || lower.starts_with("/script") {
+                    in_raw = false;
                 }
-                _ if !depth => out.push(ch),
-                _ => {}
+                out.push(' ');
+            } else if !in_raw {
+                out.push(ch);
             }
         }
         out
@@ -2433,7 +2811,7 @@ mod tests {
         let (code, _, _) = post_form(&format!("{base}/groups/save"), &[("name", "晨早班")]);
         assert_eq!(code, 303);
         let (_, html) = get(&format!("{base}/groups"));
-        assert!(html.contains("晨早班"));
+        assert!(html.contains("晨早班"), "{html}");
 
         // duplicate name surfaces the error inline (422)
         let (code, html, _) = post_form(&format!("{base}/groups/save"), &[("name", "晨早班")]);
@@ -2443,7 +2821,7 @@ mod tests {
             "{html}"
         );
 
-        // bookmark create (no-JS POST)
+        // bookmark create (plain POST)
         let (code, _, _) = post_form(
             &format!("{base}/bookmarks/save"),
             &[

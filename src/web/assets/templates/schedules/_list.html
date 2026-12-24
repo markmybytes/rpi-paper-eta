@@ -1,0 +1,18 @@
+{% if schedules %}
+<table>
+  <thead>
+    <tr>
+      <th>{{ t["schedule-name"] }}</th><th>{{ t["cron-line"] }}</th><th>{{ t["bookmark-group"] }}</th>
+      <th>{{ t["eta-format"] }}</th><th>{{ t["layout"] }}</th><th>{{ t["is-partial"] }}</th>
+      <th>{{ t["next-run"] }}</th><th>{{ t["enabled"] }}</th><th class="num">{{ t["actions"] }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in schedules %}
+    {% include "schedules/_row.html" %}
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{{ t["schedules-empty"] }}</p>
+{% endif %}

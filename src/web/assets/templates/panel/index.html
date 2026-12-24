@@ -1,0 +1,9 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ t["panel-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["panel-title"] }}</h1>
+</header>
+<p class="hint">{{ t["panel-help"] }}</p>
+<div id="panel-form">{% include "panel/_form.html" %}</div>
+{% endblock %}

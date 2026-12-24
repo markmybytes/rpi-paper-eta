@@ -1,0 +1,5 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ t["status-title"] }}{% endblock %}
+{% block content %}
+<div id="status" data-init="@get('/status/events', {openWhenHidden: true, retry: 'always', retryScaler: 1})">{% include "status/_status.html" %}</div>
+{% endblock %}

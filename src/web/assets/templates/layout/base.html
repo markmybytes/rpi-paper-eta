@@ -3,9 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-{% if autorefresh %}<meta http-equiv="refresh" content="15">{% endif %}
 <title>{{ t["app-title"] }} · {% block title %}{% endblock %}</title>
+{% if dev_assets %}
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.8.3/daisyui.css">
+<style type="text/tailwindcss">{{ dev_css | safe }}</style>
+{% else %}
 <link rel="stylesheet" href="/assets/app.css">
+{% endif %}
 </head>
 <body>
 <header class="masthead">
@@ -27,7 +32,7 @@
     </ol>
   </nav>
   <main id="main">
-    {% if notice %}<p class="notice" role="status">{{ t[notice] }}</p>{% endif %}
+    <div id="notice">{% include "components/notice.html" %}</div>
     {% block content %}{% endblock %}
   </main>
 </div>
@@ -36,6 +41,6 @@
   <span class="strip-slot">{{ clock_label }}</span>
   <span class="strip-slot">{{ panel_label }}</span>
 </footer>
-<script src="/assets/app.js" defer></script>
+<script type="module" src="/assets/datastar.js"></script>
 </body>
 </html>

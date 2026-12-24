@@ -1,0 +1,20 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ t["groups-title"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["groups-title"] }}</h1>
+</header>
+<p class="hint">{{ t["new-group-help"] }}</p>
+
+<div id="groups">{% include "groups/_list.html" %}</div>
+
+<form method="post" action="/groups/save" class="form inline" id="group-form" data-on:submit="@post('/groups/save', {contentType: 'form'})">
+  <input type="hidden" name="id" value="{{ form.id }}">
+  <p class="field">
+    <label for="g-name">{{ t["group-name"] }}</label>
+    <input id="g-name" name="name" value="{{ form.name }}" required>
+    {% if errors.name %}<span class="field-error">{{ errors.name }}</span>{% endif %}
+  </p>
+  <p class="field submitrow"><button type="submit">{{ t["create"] }}</button></p>
+</form>
+{% endblock %}

@@ -1,9 +1,9 @@
-{% extends "base.html" %}
+{% extends "layout/base.html" %}
 {% block title %}{{ t["nav-home"] }}{% endblock %}
 {% block content %}
 <header class="pagehead">
   <h1>{{ t["nav-home"] }}</h1>
-  <form method="post" action="/refresh">
+  <form method="post" action="/refresh" data-on:submit="@post('/refresh', {contentType: 'form'})">
     <button type="submit">{{ t["refresh-all"] }}</button>
   </form>
 </header>

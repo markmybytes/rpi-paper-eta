@@ -28,7 +28,7 @@ Run all nine steps on the exact release candidate artifact, on real hardware; re
 5. **Partial refresh cycle** — partial-capable panel, partial cycle 5 → observe 4 partials + 1 full per 5 ticks (photo series).
 6. **Schedule switch** — switch schedules → one full refresh on the switch, then the partial cycle restarts from full.
 7. **Screen dump** — per-tick overwrite from the retained render frame; gallery rotates, directory does not grow unbounded.
-8. **Web no-JS** — core flows on a phone with JavaScript disabled (view bookmarks/schedules, trigger manual refresh).
+8. **Web UI browser smoke (Datastar)** — on the Pi and from a desktop browser: open the UI, trigger a manual refresh, save one bookmark, see the status page update live without reload.
 9. **24 h soak** — sustained idle RSS ≤ 30 MB with render peak recorded, zero errors in refresh logs, frames advance; failure UX: block the API endpoint → stale badge within 3 ticks, full-screen error only past 3× cadence, recovery automatic on next successful fetch.
 
 ## 5. Release

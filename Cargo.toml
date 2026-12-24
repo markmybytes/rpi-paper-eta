@@ -37,6 +37,7 @@ png = "0.17"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "net"] }
 # Web (spec §10): axum SSR + minijinja + fluent; no SPA, no node runtime on device.
 axum = "0.8"
+datastar = { version = "=0.4.3", features = ["axum"] }
 minijinja = "2"
 fluent = "0.17"
 # Scheduler cron (spec §4): `cron` 0.17 (sec-prefixed 7-field parser; 5-field

@@ -1,0 +1,9 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ t["edit"] }}{% endblock %}
+{% block content %}
+<header class="pagehead">
+  <h1>{{ t["edit"] }}</h1>
+  <a class="act" href="/schedules">{{ t["cancel"] }}</a>
+</header>
+{% include "schedules/_form.html" %}
+{% endblock %}

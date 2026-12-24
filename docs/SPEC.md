@@ -46,7 +46,7 @@ Single process, tokio runtime, four long-lived tasks plus one actor:
 
 - **Display runtime (panel owner)**: sole code path touching the panel; talks SPI/GPIO through a **`PanelBackend` trait** — `SpiBackend` (rppal) is the on-device backend; remote-panel streaming (e.g. ESP32 as LAN blitter, phase 2) becomes a second backend without touching the mailbox, scheduler, or web. Mailbox commands: `Render(frame)`, `Sleep`, `Clear`, `Probe`. Owns panel state (last image hash, last result, current error). Web UI and scheduler both send commands; no shared locks.
 - **Scheduler**: `cron` 0.17 with a 5-field adapter; all five cron fields are honored and day-of-week is evaluated. Per-schedule tick = fetch → render → command.
-- **Web**: axum + SSR templates (minijinja) + small JS islands; live state endpoint for status line.
+- **Web**: axum + SSR templates (minijinja) + Datastar 1.0.5 (vendored, served by the binary, no CDN on device) for live updates; Tailwind 4.3.5 + DaisyUI 5.8.3 styling (Tailwind browser CDN in dev builds, compiled CSS embedded in release builds); Datastar SSE status patch for the status line.
 - **Config**: one `config.toml` (see §8). No `.env`, no `config.json`.
 - **Profiles**: two run profiles — `service` (systemd, panel attached, schedules live) and `dev` (panel emulator, binds localhost, dry-run render only).
 - **Toolchain**: build authority is GitHub Actions — ubuntu runners build x86_64 natively and cross-build arm targets with **cargo-zigbuild + zig inside the workflow job** (zig supplies the cross CC for `ring`'s ARM asm and bundled sqlite3; musl static-linking keeps artifacts self-contained). Dev machines need only their host toolchain — no local cross-build required. Targets pinned: `arm-unknown-linux-gnueabihf` (the tier-2 Zero W target; or `arm-unknown-linux-musleabihf` static via zigbuild), `armv7-unknown-linux-gnueabihf`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`; rustls + `ring` + `webpki-roots` pinned; `native-tls`/openssl banned from the tree (CI grep on `cargo tree`).
@@ -120,7 +120,7 @@ Config path overridable via env/flag for systemd. Data (bookmarks/schedules/logs
 
 Feature set: bookmarks/groups CRUD, schedules (semantic 5-field cron picker), panel configuration (descriptor pick, rotation, dry-run), manual refresh, refresh logs, screen-dump gallery, per-tick preview from render buffer (not hardware). Screen dumps overwrite per tick from the retained frame — no unbounded dir growth.
 
-Tech: axum — SSR minijinja templates, small vanilla JS islands, no SPA, no Node runtime on device. i18n: fluent (en + zh_Hant_HK), templates take locale. Status page reads display-runtime state (last render, panel type, provider health).
+Tech: axum — SSR minijinja templates + Datastar 1.0.5 (vendored, served by the binary, no CDN on device) for live updates; Tailwind 4.3.5 + DaisyUI 5.8.3 styling. Dev builds (debug) load the Tailwind browser CDN; release builds embed CSS compiled by the release workflow, and release pages reference no external CDN. No SPA, no Node runtime on device. i18n: fluent (en + zh_Hant_HK), templates take locale. Status page reads display-runtime state (last render, panel type, provider health).
 
 ## 11. Testing / CI
 

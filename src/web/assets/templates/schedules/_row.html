@@ -1,0 +1,16 @@
+<tr id="s-{{ s.id }}"{% if not s.enabled %} class="is-off"{% endif %}>
+  <td class="strong">{% if s.name %}{{ s.name }}{% else %}<span class="mono">{{ s.cron }}</span>{% endif %}</td>
+  <td class="mono">{{ s.cron }}</td>
+  <td>{{ s.group_label }}</td>
+  <td>{{ s.format_label }}</td>
+  <td class="mono">{{ s.layout_label }}</td>
+  <td>{% if s.is_partial %}{{ s.partial_label }}{% else %}—{% endif %}</td>
+  <td class="mono">{{ s.next_run }}</td>
+  <td>{% if s.enabled %}{{ t["enabled"] }}{% else %}{{ t["disabled"] }}{% endif %}</td>
+  <td class="rowacts">
+    <a class="act small" href="/schedules/{{ s.id }}/edit">{{ t["edit"] }}</a>
+    <form method="post" action="/schedules/{{ s.id }}/refresh" data-on:submit="@post('/schedules/{{ s.id }}/refresh', {contentType: 'form'})"><button type="submit" class="small">{{ t["refresh-now"] }}</button></form>
+    <form method="post" action="/schedules/{{ s.id }}/toggle" data-on:submit="@post('/schedules/{{ s.id }}/toggle', {contentType: 'form'})"><button type="submit" class="ghost small">{{ t["enable-disable"] }}</button></form>
+    <form method="post" action="/schedules/{{ s.id }}/delete" data-on:submit="@post('/schedules/{{ s.id }}/delete', {contentType: 'form'})"><button type="submit" class="danger small">{{ t["delete"] }}</button></form>
+  </td>
+</tr>

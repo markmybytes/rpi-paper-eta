@@ -1,12 +1,4 @@
-{% extends "base.html" %}
-{% block title %}{{ t["panel-title"] }}{% endblock %}
-{% block content %}
-<header class="pagehead">
-  <h1>{{ t["panel-title"] }}</h1>
-</header>
-<p class="hint">{{ t["panel-help"] }}</p>
-
-<form method="post" action="/panel/save" class="form">
+<form method="post" action="/panel/save" class="form" id="panel-config-form" data-on:submit="@post('/panel/save', {contentType: 'form'})">
   <p class="field">
     <label for="p-id">{{ t["panel-model"] }}</label>
     <select id="p-id" name="panel_id">
@@ -28,4 +20,3 @@
   </p>
   <p class="field submitrow"><button type="submit">{{ t["save"] }}</button></p>
 </form>
-{% endblock %}
