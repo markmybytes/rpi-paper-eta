@@ -44,7 +44,8 @@ the renderer).
 - All ASCII printable (U+0020–U+007E).
 - CJK punctuation U+3000–U+303F and fullwidth forms U+FF01–U+FF5F.
 - Every CJK/fullwidth (and other printable non-ASCII) character appearing in
-  `paper_eta/translations/` and `paper_eta/templates/`.
+  the UI locale catalogs (`src/web/assets/locales/`) and the render templates
+  (`src/render/templates/`).
 - Route-suffix/status glyphs: A–Z, 0–9, plus chars from the transit status
   strings (`班次`, `即將到站`, `預定班次`, `尾班車已過`, `暫無班次`,
   `系統錯誤`, `特別班次`, `分鐘`, `分鐘前`, `到站`, `即將`, `號碼`, `往`,
@@ -53,9 +54,9 @@ the renderer).
   `https://data.etabus.gov.hk/v1/transport/kmb/stop/` — all 6,767 `name_tc`
   values; every printable character from them is included (tofu-fallback
   guarantee for real stop names).
-- **CTB:** not harvested — `paper_eta/src/libs/hketa/api.py` exposes no bulk
-  CTB stop-list endpoint (only per-stop details `.../citybus/stop/{id}` and
-  route-stop lists per route). No CTB stop names are fetched.
+- **CTB:** not harvested — the CTB open-data API exposes no bulk stop-list
+  endpoint (only per-stop details `.../citybus/stop/{id}` and route-stop lists
+  per route). No CTB stop names are fetched.
 
 Self-check: the script picks the 20 longest unique harvested stop names and
 verifies every character is present in both subset fonts' cmaps; all 20 PASS.
